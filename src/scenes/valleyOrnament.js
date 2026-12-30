@@ -164,7 +164,7 @@ export function thresholds(shop,m,nav,orn,time) {
     const ring=(a,h,b,r,color=tint)=>{
       shop.place(collar,trim,new V(a,y+h*scale,b),r,r,r,yaw,0,0,color);
     };
-    doors(x,y,z,yaw,i===3||i===4);
+    doors(x,y,z,yaw,i===0);
     // Recess the masonry behind the arcade. The south lintel spans
     // the inner river with both abutments entirely on dry ground.
     function enclosure(side){

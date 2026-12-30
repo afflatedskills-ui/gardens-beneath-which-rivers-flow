@@ -93,7 +93,7 @@ for(const mobile of [false,true])test('single-pass canopy light and draw limits 
 
 test('H fades the entire interface only after entry with sources closed',()=>{
   const main=source('src/main.js');
-  assert.match(main,/if \(!entered \|\| .*e\.repeat\) return;[^]*?e\.code === 'KeyH' && !drawer\.open/);
+  assert.match(main,/if \(!entered \|\| .*e\.repeat\) return;[^]*?e\.code === 'KeyH'/);
   assert.match(main,/byId\('interface'\);\s*ui\.inert = ui\.classList\.toggle\('hud-hidden'\)/);
   assert.match(source('src/style.css'),/#interface\.hud-hidden\s*\{\s*opacity:0/);
   assert.match(source('index.html'),/H · Hide HUD/);

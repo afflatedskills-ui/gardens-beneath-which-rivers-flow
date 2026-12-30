@@ -59,7 +59,7 @@ for(const mobile of [false,true])test('v22 landscape on '+(mobile?'mobile':'desk
 
   const gold=site.children.filter(o=>o.name==='Brushed gold' && o.count===2*gates.length);
   for(const [i,[x,z,yaw]] of gates.entries()){
-    const c=Math.cos(yaw),s=Math.sin(yaw),open=i===3||i===4;
+    const c=Math.cos(yaw),s=Math.sin(yaw),open=i===0;
     const at=(u,v)=>({x:x+c*u+s*v,z:z-s*u+c*v});
     const pos=at(0,2);
     nav.constrain(pos,{x:-4*s,z:-4*c});

@@ -65,7 +65,7 @@ test('cross all 21 bridges smoothly end to end and stop at their rails', () => {
 
 test('all gates and both galleries have walkable paths to each bookmark', () => {
   assert.equal(gates.length, 8);
-  const approaches=gates.map(([x,z,yaw],i)=>i===3?[x,z]:[x+1.5*Math.sin(yaw),z+1.5*Math.cos(yaw)]);
+  const approaches=gates.map(([x,z,yaw],i)=>i===0?[x,z]:[x+1.5*Math.sin(yaw),z+1.5*Math.cos(yaw)]);
   const starts = [...approaches, [-12.5,-69], [12.5,-69], [-36,-67], [36,-67], [-15.43,-7], [15.43,-7]];
   for (const [x,z] of starts) {
     assert.ok(nav.free(x,z), 'blocked entrance at ' + [x,z]);

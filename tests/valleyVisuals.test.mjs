@@ -85,7 +85,7 @@ test('open gates block their wings and closed gates block the whole span', () =>
   for (const [i,[x, z, yaw]] of gates.entries()) {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const free = (u, v) => nav.free(x + c * u + s * v, z - s * u + c * v);
-    if (i !== 3 && i !== 4) {
+    if (i !== 0) {
       for (let u=-4; u<=4; u+=.25) assert.equal(free(u,0),false);
       continue;
     }

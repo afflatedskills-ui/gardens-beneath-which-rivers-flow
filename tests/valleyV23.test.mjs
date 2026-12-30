@@ -54,7 +54,8 @@ test('v23 replaces macro staircases with smooth ramps and widens celestial horiz
   assert.doesNotMatch(rampSection,/\bstep\s*=\s*rise\s*\/\s*count\b/);
   assert.match(rampSection,/Math\.atan2\(rise,south-north\)/);
 
-  // Verify Ibn Abbas Athar Sahih framing in index.html.
+  // Verify clean preview screen title and removal of sources UI in index.html.
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-  assert.match(html,/Ibn ‘Abbas.*Nothing in Paradise resembles anything in this world except in name/);
+  assert.match(html,/<h1>Gardens Beneath Which Rivers Flow<\/h1>/);
+  assert.doesNotMatch(html,/id="sources"|id="drawer"/);
 });
