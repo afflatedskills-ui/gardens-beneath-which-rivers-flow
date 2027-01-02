@@ -33,7 +33,7 @@ test('AgX dawn keeps the room until the HDR sky is filtered',async t=>{
   const ready=valleyEnvironment(scene,pmrem,water);
   assert.equal(scene.environment,room.texture);
   await ready;
-  assert.equal(load.mock.calls[0].arguments[0],'./assets/pbr/serene_sky_2k.hdr');
+  assert.equal(load.mock.calls[0].arguments[0],'./assets/pbr/serene_sky_512.hdr');
   assert.equal(pmrem.fromEquirectangular.mock.calls[0].arguments[0],hdr);
   assert.equal(scene.environment,sky);
   assert.equal(scene.environmentIntensity,.85);
