@@ -473,8 +473,8 @@ export function buildValley({scene,renderer,pmrem},mobile) {
   valleyEnvironment(scene,pmrem,light.waterSky);
   const {site,nav,leaves,gems,motes}=buildLandscape(group,palette,time,mobile);
   light.bake(site,renderer);
-  const setDetail=cullValleyInstances(scene,site,[leaves,gems]);
-  const count=gems.count, leavesCount=leaves.count;
+  const setDetail=cullValleyInstances(scene,site,[gems],new Map([[leaves,.68]]));
+  const count=gems.count;
   return {
     getGroundY,free:nav.free,constrain:nav.constrain,
     update(t) { time.value=t; },
@@ -489,7 +489,6 @@ export function buildValley({scene,renderer,pmrem},mobile) {
     setQuality(high) {
       setDetail(high);
       gems.count=high?count:Math.floor(count*.37);
-      leaves.count=high?leavesCount:Math.floor(leavesCount*.68);
       motes.geometry.setDrawRange(0,high?Infinity:850);
     }
   };

@@ -40,7 +40,7 @@ export function frame(origin, yaw, scale=1) {
 // Valley-wide batches have enormous bounding spheres. Partition their
 // transforms into small cells once, then submit only cells in the frustum.
 // Keep one draw per material/prototype and leave buffers alone while still.
-export function cullValleyInstances(scene,group,dynamic=[]) {
+export function cullValleyInstances(scene,group,dynamic=[],liteDensity=new Map()) {
   const batches=[];
   const transform=new T.Matrix4(), sphere=new T.Sphere();
   group.updateWorldMatrix(true,true);
@@ -55,6 +55,13 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
     const srcMatrices=instanceMatrix.array, srcColors=instanceColor?.array;
     instanceMatrix.setUsage(T.DynamicDrawUsage);
     instanceColor?.setUsage(T.DynamicDrawUsage);
+    const extras=[];
+    for(const attr of Object.values(geometry.attributes)) {
+      if(!attr?.isInstancedBufferAttribute) continue;
+      attr.setUsage(T.DynamicDrawUsage);
+      extras.push({attr,source:attr.array.slice(),itemSize:attr.itemSize});
+    }
+    const density=liteDensity?.get?.(mesh) ?? mesh.userData.liteDensity ?? 1;
     for(let i=0;i<mesh.count;i++) {
       mesh.getMatrixAt(i,transform);
       transform.premultiply(mesh.matrixWorld);
@@ -68,6 +75,7 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
     }
     const matrices=new Float32Array(mesh.count*16);
     const colors=srcColors?new Float32Array(mesh.count*3):undefined;
+    for(const extra of extras) extra.packed=new extra.source.constructor(mesh.count*extra.itemSize);
     const cells=[];
     let offset=0;
     for(const raw of rawCells.values()) {
@@ -75,6 +83,10 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
       for(const id of raw.ids) {
         matrices.set(srcMatrices.subarray(id*16,id*16+16),offset*16);
         if(colors) colors.set(srcColors.subarray(id*3,id*3+3),offset*3);
+        for(const extra of extras) {
+          const {source,packed,itemSize}=extra;
+          packed.set(source.subarray(id*itemSize,id*itemSize+itemSize),offset*itemSize);
+        }
         offset++;
       }
       // Include the wind displacement at the tips of the leaf cards.
@@ -85,10 +97,11 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
         count,
         matrixSlice:matrices.subarray(start*16,(start+count)*16),
         colorSlice:colors?.subarray(start*3,(start+count)*3),
+        extraSlices:extras.map(({packed,itemSize})=>packed.subarray(start*itemSize,(start+count)*itemSize)),
         visible:null
       });
     }
-    batches.push({mesh,cells,matrices,colors});
+    batches.push({mesh,cells,matrices,colors,extras,liteDensity:density,lastDensity:null});
   });
   // Pose hysteresis absorbs continuous breathing micro-rotations (0.0018 rad
   // pitch and 0.0017 rad roll amplitude) while frustum padding prevents edge pop.
@@ -117,11 +130,14 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
     lastQuat.copy(camQuat);
     clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(clip);
-    for(const {mesh,cells} of batches) {
+    for(const batch of batches) {
+      const {mesh,cells,extras}=batch;
       // Fine ribs and flutes are separate from the supporting arch, pier
       // or roof. Keep every silhouette and light, even on distant ridges.
       const limitDetail=!high && mesh.geometry.userData.fineRelief;
-      let changed=false;
+      const density=high?1:batch.liteDensity;
+      let changed=density!==batch.lastDensity;
+      batch.lastDensity=density;
       for(const cell of cells){
         const dist=cell.bounds.center.distanceTo(camPos);
         const pad=POS_EPS+dist*ROT_EPS;
@@ -135,19 +151,36 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
       let next=0;
       for(const cell of cells) {
         if(!cell.visible)continue;
-        dst.set(cell.matrixSlice,next*16);
-        if(rgb) rgb.set(cell.colorSlice,next*3);
-        next+=cell.count;
+        const limit=density<1?Math.floor(cell.count*density):cell.count;
+        if(limit===0) continue;
+        if(limit===cell.count) {
+          dst.set(cell.matrixSlice,next*16);
+          if(rgb) rgb.set(cell.colorSlice,next*3);
+          for(let e=0;e<extras.length;e++) extras[e].attr.array.set(cell.extraSlices[e],next*extras[e].itemSize);
+        } else {
+          dst.set(cell.matrixSlice.subarray(0,limit*16),next*16);
+          if(rgb) rgb.set(cell.colorSlice.subarray(0,limit*3),next*3);
+          for(let e=0;e<extras.length;e++) {
+            const {attr,itemSize}=extras[e];
+            attr.array.set(cell.extraSlices[e].subarray(0,limit*itemSize),next*itemSize);
+          }
+        }
+        next+=limit;
       }
       mesh.count=next;
       mesh.instanceMatrix.clearUpdateRanges();
       if(rgb) mesh.instanceColor.clearUpdateRanges();
+      for(const {attr} of extras) attr.clearUpdateRanges();
       if(next>0) {
         mesh.instanceMatrix.addUpdateRange(0,next*16);
         mesh.instanceMatrix.needsUpdate=true;
         if(rgb) {
           mesh.instanceColor.addUpdateRange(0,next*3);
           mesh.instanceColor.needsUpdate=true;
+        }
+        for(const {attr,itemSize} of extras) {
+          attr.addUpdateRange(0,next*itemSize);
+          attr.needsUpdate=true;
         }
       }
     }
