@@ -11,16 +11,16 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 const dawn = { exposure: .96, threshold: 1.32, strength: .14, radius: .34, fxaa: true };
 
 // EffectComposer calls setSize on every pass on insertion and resize.
-class MobileBloomPass extends UnrealBloomPass {
+export class HalfResBloomPass extends UnrealBloomPass {
   setSize(width, height) {
-    super.setSize(width / 2, height / 2);
+    super.setSize(Math.max(2, width / 2), Math.max(2, height / 2));
   }
 }
 
 export function createEngine(container, isMobile = false) {
   const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    stencil: true,
+    antialias: false,
+    stencil: false,
     powerPreference: 'high-performance'
   });
   const pixelRatio = () => Math.min(window.devicePixelRatio, isMobile ? 1.15 : 1.5);
@@ -37,8 +37,9 @@ export function createEngine(container, isMobile = false) {
   const pmrem = new THREE.PMREMGenerator(renderer);
 
   const composer = new EffectComposer(renderer);
-  const Bloom = isMobile ? MobileBloomPass : UnrealBloomPass;
-  const bloom = new Bloom(renderer.getSize(new THREE.Vector2()),
+  const bloomSize = renderer.getSize(new THREE.Vector2()).multiplyScalar(0.5);
+  bloomSize.set(Math.max(2, bloomSize.x), Math.max(2, bloomSize.y));
+  const bloom = new HalfResBloomPass(bloomSize,
     dawn.strength, dawn.radius, dawn.threshold);
   const output = new OutputPass();
   const antialias = new FXAAPass();
@@ -52,7 +53,7 @@ export function createEngine(container, isMobile = false) {
   composer.addPass(antialias);
 
   // Keep the offscreen buffer single-sampled: water optics copies it mid-frame.
-  // The WebGL canvas retains native antialiasing.
+  // FXAA provides desktop antialiasing; the default canvas allocates no MSAA or stencil buffers.
   // Bloom reads scene-linear radiance. OutputPass applies exposure afterwards.
   function setPostProcessing({ exposure, threshold, strength, radius, fxaa = false } = dawn) {
     renderer.toneMappingExposure = exposure;
