@@ -218,7 +218,9 @@ function animate(stamp) {
       locations[tier-1].setAttribute('aria-current','location');
       current=tier;
     }
-    audio.update(camera.position,world.bankDistance(camera.position),camera.rotation.y);
+    if (audio.isActive() && audio.needsUpdate(camera.position, camera.rotation.y)) {
+      audio.update(camera.position, world.bankDistance(camera.position), camera.rotation.y);
+    }
   }
   world.update(timer.getElapsed());
   engine.updateOptics(timer.getElapsed());
