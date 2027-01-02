@@ -443,6 +443,7 @@ function fruitProfile(radius,taper,bend=0) {
 
 function orchardLeaf(m,name,options) {
   const leaf=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.59,...options});
+  leaf.customProgramCacheKey=()=>'v14-orchard-leaf';
   leaf.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec2 leafUV;\n'+shader.vertexShader
       .replace('#include <begin_vertex>','#include <begin_vertex>\nleafUV=uv;');
@@ -482,6 +483,7 @@ function ladenBoughs(shop,m,nav,wood,grade) {
   const up=new V(0,1,0);
   const leaf=orchardLeaf(m,'Mudhammatan • orchard leaf',{vertexColors:true,roughness:.68});
   const skin=new T.MeshStandardMaterial({roughness:.56,vertexColors:true});
+  skin.customProgramCacheKey=()=>'v14-fruit-skin';
   skin.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 q=vVistaWorld*vec3(35.,29.,47.);
@@ -727,6 +729,7 @@ export function fruitGrove(shop,m,nav,random,grade) {
     normalMap:pbrTexture('bark_nor_gl.jpg',2),normalScale:new T.Vector2(.78,.78),
     roughnessMap:pbrTexture('bark_rough.jpg',2)
   });
+  wood.customProgramCacheKey=()=>'v14-orchard-wood';
   wood.onBeforeCompile=shader=>{
     shader.fragmentShader=flowNoise+woodGrain+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
@@ -760,6 +763,7 @@ export function fruitGrove(shop,m,nav,random,grade) {
     }
     // One vertex-coloured draw for the arched peduncle, rachis and hands.
     const ripe=new T.MeshStandardMaterial({vertexColors:true,roughness:.36});
+    ripe.customProgramCacheKey=()=>'v14-talh-ripe';
     ripe.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         float sun=clamp(.58+.42*normal.y,0.,1.);

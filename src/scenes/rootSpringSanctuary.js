@@ -30,7 +30,7 @@ const barkField = /* glsl */`
   }
 `;
 
-function barkMaterial() {
+function barkMaterial(quality) {
   const bark = new THREE.MeshStandardMaterial({
     name:'Shade tree • chased gold', color:0xe6b450, metalness:.88, roughness:.29,
     normalMap:pbrTexture('bark_nor_gl.jpg',2), normalScale:new THREE.Vector2(.85,.85),
@@ -148,10 +148,10 @@ function barkMaterial() {
     microHeight+=.0021*moss*(grit+speck);
     microAO*=max(0.,1.-.76*hollow-.26*damp);
     roughnessFactor=mix(roughnessFactor+.064+.071*hollow-.205*crest*crest-.04*damp,.88,moss);
-  `,barkField,'metalnessFactor*=1.-moss;');
+  `,barkField,'metalnessFactor*=1.-moss;',quality);
 }
 
-function springFinish(material, name, surface, helpers = '', metalnessGLSL = '') {
+function springFinish(material, name, surface, helpers = '', metalnessGLSL = '', quality) {
   const key = 'v14/'+name;
   const surfaceGLSL = /* glsl */`
     vec3 ground = mat3(.8,.36,-.48,0.,.8,.6,.6,-.48,.64)*p;
@@ -167,7 +167,7 @@ function springFinish(material, name, surface, helpers = '', metalnessGLSL = '')
     ${surface}
   `;
   return dawnMaterial(withMicroDetail(material,'stone',{
-    surfaceGLSL,key,helpers,metalnessGLSL,daylight:true
+    surfaceGLSL,key,helpers,metalnessGLSL,daylight:true,quality
   }),valleyFog);
 }
 
@@ -385,6 +385,7 @@ function canopy(group, crowns, random, time, fog = valleyFog) {
         #include <opaque_fragment>
       `);
   };
+  material.customProgramCacheKey = () => 'v15-mudhammatan';
   dawnMaterial(material,fog,'v15-mudhammatan');
   const sprayCount=size=>Math.ceil(8.1*size*size);
   const count = crowns.reduce((sum, c) => sum + sprayCount(c.size), 0);
@@ -444,14 +445,14 @@ export function seeded(seed) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
 }
 
-export function buildShadeTree(parent,time,nav) {
+export function buildShadeTree(parent,time,nav,quality) {
   const group=new THREE.Group();
   group.name='Mudhammatan • shade tree';
   group.position.set(tree.x,0,tree.z);
   group.scale.setScalar(tree.scale);
   parent.add(group);
   const random=seeded(3121752331);
-  const {crowns,wood}=buildTree(group,random,barkMaterial());
+  const {crowns,wood}=buildTree(group,random,barkMaterial(quality));
   nav.disc(tree.x,tree.z,3.8);
   // Sample the actual buttresses at shin and eye height.
   const p=wood.attributes.position;
