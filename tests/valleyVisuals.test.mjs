@@ -5,7 +5,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildPrecincts } from '../src/scenes/valley.js';
 import { hollowPearl } from '../src/scenes/valleyArchitecture.js';
 import { fallsZ, gates, getGroundY, grade, pearlZ, sources } from '../src/scenes/valleyPlan.js';
-import { materials, workshop } from '../src/scenes/valleyCraft.js';
+import { materials, ribbon, workshop } from '../src/scenes/valleyCraft.js';
 import { waterAndLand } from '../src/scenes/valleyWater.js';
 import { seeded } from '../src/scenes/rootSpringSanctuary.js';
 import { groves } from '../src/scenes/valleyTrees.js';
@@ -274,4 +274,24 @@ test('hollowPearl indexes exact seam and pole counts and matches welded position
     }
   }
   for (const key of edges) assert.ok(edges.has((key % n) * n + Math.floor(key / n)));
+});
+
+test('adaptive Z sampling reduces terrain and bed vertex counts and ribbon uses typed buffers', () => {
+  assert.ok(site.getObjectByName('Pearl gravel').geometry.attributes.position.count < 16000);
+  assert.ok(site.getObjectByName('Inlaid marble').geometry.attributes.position.count < 10000);
+  assert.ok(site.getObjectByName('Darmak and saffron').geometry.attributes.position.count < 8000);
+
+  const small = ribbon([[[0, 0, 0], [1, 0, 0]], [[0, 0, 1], [1, 0, 1]]]);
+  assert.ok(small.attributes.position.array instanceof Float32Array);
+  assert.ok(small.attributes.uv.array instanceof Float32Array);
+  assert.ok(small.index.array instanceof Uint16Array);
+  assert.equal(small.attributes.position.count, 4);
+  assert.equal(small.index.count, 6);
+
+  const largeRows = Array.from({ length: 32768 }, (_, r) => [[0, 0, r], [1, 0, r]]);
+  const large = ribbon(largeRows);
+  assert.ok(large.index.array instanceof Uint32Array);
+  assert.equal(large.attributes.position.count, 65536);
+  assert.equal(large.index.count, 32767 * 6);
+  assert.equal(large.index.getX(large.index.count - 2), 65535);
 });
