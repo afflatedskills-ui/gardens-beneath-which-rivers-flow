@@ -18,16 +18,22 @@ function pinkNoise(ctx, seconds) {
   return buffer;
 }
 
-export function createSoundscape(isMobile = false) {
+export function createSoundscape(isMobile = false, shortcuts = null) {
   const button = document.getElementById('sound');
-  const shortcut = isMobile ? '' : ' (M)';
-  button.textContent = 'Mute' + shortcut;
+  let ctx, master, muted = false;
+  function syncButton() {
+    const key = isMobile ? null : (shortcuts ? shortcuts.formatKey('M') : 'M');
+    button.textContent = (muted ? 'Unmute' : 'Mute') + (key ? ` (${key})` : '');
+    if (key) button.setAttribute('aria-keyshortcuts', key);
+    else button.removeAttribute('aria-keyshortcuts');
+  }
+  syncButton();
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) {
     button.hidden = true;
     return { onEnter() {}, update() {}, dispose() {} };
   }
-  let ctx, master, muted = false;
+  const unsubscribeShortcuts = shortcuts ? shortcuts.onChange(syncButton) : null;
   const layers = [];
   const sources = [];
   function gain(value, output) {
@@ -77,13 +83,19 @@ export function createSoundscape(isMobile = false) {
   }
   function toggle() {
     muted = !muted;
-    button.textContent = (muted ? 'Unmute' : 'Mute') + shortcut;
+    syncButton();
     master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.025);
   }
   function interact(event) {
     if (!ctx) return;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    if (event.code === 'KeyM' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) toggle();
+    const isMuteKey = shortcuts
+      ? shortcuts.matchesKey(event, 'KeyM')
+      : (event.code === 'KeyM' && !event.ctrlKey && !event.metaKey && !event.altKey);
+    if (event.type === 'keydown' && !event.repeat && isMuteKey) {
+      if (shortcuts?.getMode() === 'alt' && event.preventDefault) event.preventDefault();
+      toggle();
+    }
   }
   window.addEventListener('pointerdown', interact);
   window.addEventListener('keydown', interact);
@@ -114,6 +126,7 @@ export function createSoundscape(isMobile = false) {
       }
     },
     dispose() {
+      unsubscribeShortcuts?.();
       window.removeEventListener('pointerdown', interact);
       window.removeEventListener('keydown', interact);
       button.removeEventListener('click', interact);

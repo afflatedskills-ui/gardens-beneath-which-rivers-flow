@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { MOVEMENT_CODES } from './shortcuts.js';
 
-export function createFirstPersonControls(camera, domElement, constrain) {
+export function createFirstPersonControls(camera, domElement, constrain, shortcuts = null) {
   const state = {
     yaw: 0,
     pitch: 0.12, // slight upward sightline toward the monumental trunk & canopy
@@ -26,8 +27,24 @@ export function createFirstPersonControls(camera, domElement, constrain) {
   };
   applyRotation();
 
-  window.addEventListener('keydown', (e) => state.keys.add(e.code));
-  window.addEventListener('keyup', (e) => state.keys.delete(e.code));
+  function clearMovementKeys() {
+    for (const code of MOVEMENT_CODES) state.keys.delete(code);
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (shortcuts && shortcuts.isMovementCode(e.code)) {
+      if (!shortcuts.matchesMovement(e)) return;
+      if (shortcuts.getMode() === 'alt' && e.preventDefault) e.preventDefault();
+    }
+    state.keys.add(e.code);
+  });
+  window.addEventListener('keyup', (e) => {
+    state.keys.delete(e.code);
+    if (shortcuts && shortcuts.getMode() === 'alt' && (e.code === 'AltLeft' || e.code === 'AltRight')) {
+      clearMovementKeys();
+    }
+  });
+  if (shortcuts) shortcuts.onChange(clearMovementKeys);
 
   domElement.addEventListener('mousedown', (e) => {
     state.dragging = true;
@@ -140,10 +157,11 @@ export function createFirstPersonControls(camera, domElement, constrain) {
       move.set(0, 0, 0);
       forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
       right.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
-      if (state.keys.has('KeyW') || state.keys.has('ArrowUp')) move.add(forward);
-      if (state.keys.has('KeyS') || state.keys.has('ArrowDown')) move.sub(forward);
-      if (state.keys.has('KeyD') || state.keys.has('ArrowRight')) move.add(right);
-      if (state.keys.has('KeyA') || state.keys.has('ArrowLeft')) move.sub(right);
+      const allowWasd = !shortcuts || shortcuts.isCharacterKeyActive();
+      if ((allowWasd && state.keys.has('KeyW')) || state.keys.has('ArrowUp')) move.add(forward);
+      if ((allowWasd && state.keys.has('KeyS')) || state.keys.has('ArrowDown')) move.sub(forward);
+      if ((allowWasd && state.keys.has('KeyD')) || state.keys.has('ArrowRight')) move.add(right);
+      if ((allowWasd && state.keys.has('KeyA')) || state.keys.has('ArrowLeft')) move.sub(right);
       if (move.lengthSq() > 0) {
         move.normalize();
       }
