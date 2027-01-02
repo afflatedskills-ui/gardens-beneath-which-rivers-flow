@@ -4,6 +4,7 @@ import * as T from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { vistaLight } from '../core/vistaLight.js';
+import { configurePbrAssets } from '../core/pbrAssets.js';
 import { horizonChambers, valleyFog } from '../core/vistaAtmosphere.js';
 import { flowNoise } from '../core/waterOptics.js';
 import { buildNorthernDawnHorizon } from './northernDawnHorizon.js';
@@ -439,7 +440,7 @@ export async function valleyEnvironment(scene,pmrem,waterSky) {
 
   let hdr;
   try {
-    hdr=await new HDRLoader().loadAsync('./assets/pbr/serene_sky_2k.hdr');
+    hdr=await new HDRLoader().loadAsync('./assets/pbr/serene_sky_512.hdr');
     if(scene.environment!==env.texture) return;
     hdr.mapping=T.EquirectangularReflectionMapping;
     const skyMap=pmrem.fromEquirectangular(hdr);
@@ -468,6 +469,7 @@ export function buildValley({scene,renderer,pmrem},mobile) {
     fog:valleyFog,sun,light,shadow:'.023,.064,.068',highlight:'.428,.448,.349'
   };
   light.waterSky={value:null};
+  configurePbrAssets({renderer,mobile});
   valleyEnvironment(scene,pmrem,light.waterSky);
   const {site,nav,leaves,gems,motes}=buildLandscape(group,palette,time,mobile);
   light.bake(site,renderer);

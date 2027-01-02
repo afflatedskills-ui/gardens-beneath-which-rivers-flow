@@ -49,10 +49,10 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
     // Even six palms can carry thousands of dates. Cull small batches
     // too when a single prototype has more than 10k triangles.
     if(mesh.count<16 && (mesh.geometry.index?.count ?? 0)<=30000) return;
-    const cells=new Map(), {geometry,instanceMatrix,instanceColor}=mesh;
+    const rawCells=new Map(), {geometry,instanceMatrix,instanceColor}=mesh;
     if(!geometry.boundingSphere) geometry.computeBoundingSphere();
     mesh.computeBoundingSphere();
-    const matrices=instanceMatrix.array.slice(), colors=instanceColor?.array.slice();
+    const srcMatrices=instanceMatrix.array, srcColors=instanceColor?.array;
     instanceMatrix.setUsage(T.DynamicDrawUsage);
     instanceColor?.setUsage(T.DynamicDrawUsage);
     for(let i=0;i<mesh.count;i++) {
@@ -61,31 +61,72 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
       sphere.copy(geometry.boundingSphere).applyMatrix4(transform);
       const {x,z}=sphere.center;
       const key=Math.floor(x/9)+256*Math.floor(z/9);
-      if(!cells.has(key)) cells.set(key,{bounds:new T.Sphere(),ids:[],visible:null});
-      const cell=cells.get(key);
+      if(!rawCells.has(key)) rawCells.set(key,{bounds:new T.Sphere(),ids:[]});
+      const cell=rawCells.get(key);
       cell.bounds.union(sphere);
       cell.ids.push(i);
     }
-    // Include the wind displacement at the tips of the leaf cards.
-    for(const cell of cells.values()) cell.bounds.radius+=.32;
-    batches.push({mesh,cells:Array.from(cells.values()),matrices,colors});
+    const matrices=new Float32Array(mesh.count*16);
+    const colors=srcColors?new Float32Array(mesh.count*3):undefined;
+    const cells=[];
+    let offset=0;
+    for(const raw of rawCells.values()) {
+      const start=offset, count=raw.ids.length;
+      for(const id of raw.ids) {
+        matrices.set(srcMatrices.subarray(id*16,id*16+16),offset*16);
+        if(colors) colors.set(srcColors.subarray(id*3,id*3+3),offset*3);
+        offset++;
+      }
+      // Include the wind displacement at the tips of the leaf cards.
+      raw.bounds.radius+=.32;
+      cells.push({
+        bounds:raw.bounds,
+        start,
+        count,
+        matrixSlice:matrices.subarray(start*16,(start+count)*16),
+        colorSlice:colors?.subarray(start*3,(start+count)*3),
+        visible:null
+      });
+    }
+    batches.push({mesh,cells,matrices,colors});
   });
-  const clip=new T.Matrix4(),last=new T.Matrix4(),frustum=new T.Frustum();
+  // Pose hysteresis absorbs continuous breathing micro-rotations (0.0018 rad
+  // pitch and 0.0017 rad roll amplitude) while frustum padding prevents edge pop.
+  const POS_EPS=.05, POS_EPS_SQ=POS_EPS*POS_EPS;
+  const ROT_EPS=.006, ROT_DOT_MIN=Math.cos(ROT_EPS*.5);
+  const clip=new T.Matrix4(), lastProj=new T.Matrix4(), frustum=new T.Frustum();
+  const camPos=new T.Vector3(), lastPos=new T.Vector3();
+  const camQuat=new T.Quaternion(), lastQuat=new T.Quaternion();
+  const planes=frustum.planes;
+  const cellInFrustum=(bounds,pad)=>{
+    const {center,radius}=bounds, negRadius=-(radius+pad);
+    for(let i=0;i<6;i++) if(planes[i].distanceToPoint(center)<negRadius) return false;
+    return true;
+  };
   let high=true, dirty=true;
   scene.onBeforeRender=(_renderer,_scene,camera)=>{
-    clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    if(!dirty && last.equals(clip))return;
+    camPos.setFromMatrixPosition(camera.matrixWorld);
+    camQuat.setFromRotationMatrix(camera.matrixWorld);
+    if(!dirty &&
+      lastProj.equals(camera.projectionMatrix) &&
+      camPos.distanceToSquared(lastPos)<=POS_EPS_SQ &&
+      Math.abs(camQuat.dot(lastQuat))>=ROT_DOT_MIN) return;
     dirty=false;
-    last.copy(clip);
+    lastProj.copy(camera.projectionMatrix);
+    lastPos.copy(camPos);
+    lastQuat.copy(camQuat);
+    clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(clip);
-    for(const {mesh,cells,matrices,colors} of batches) {
+    for(const {mesh,cells} of batches) {
       // Fine ribs and flutes are separate from the supporting arch, pier
       // or roof. Keep every silhouette and light, even on distant ridges.
       const limitDetail=!high && mesh.geometry.userData.fineRelief;
       let changed=false;
       for(const cell of cells){
-        const visible=frustum.intersectsSphere(cell.bounds) &&
-          (!limitDetail || cell.bounds.distanceToPoint(camera.position)<48);
+        const dist=cell.bounds.center.distanceTo(camPos);
+        const pad=POS_EPS+dist*ROT_EPS;
+        const visible=cellInFrustum(cell.bounds,pad) &&
+          (!limitDetail || dist-cell.bounds.radius<48+POS_EPS);
         if(visible!==cell.visible) changed=true;
         cell.visible=visible;
       }
@@ -94,15 +135,21 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
       let next=0;
       for(const cell of cells) {
         if(!cell.visible)continue;
-        for(const id of cell.ids) {
-          for(let j=0;j<16;j++)dst[next*16+j]=matrices[id*16+j];
-          if(rgb)for(let j=0;j<3;j++)rgb[next*3+j]=colors[id*3+j];
-          next++;
-        }
+        dst.set(cell.matrixSlice,next*16);
+        if(rgb) rgb.set(cell.colorSlice,next*3);
+        next+=cell.count;
       }
       mesh.count=next;
-      mesh.instanceMatrix.needsUpdate=true;
-      if(rgb)mesh.instanceColor.needsUpdate=true;
+      mesh.instanceMatrix.clearUpdateRanges();
+      if(rgb) mesh.instanceColor.clearUpdateRanges();
+      if(next>0) {
+        mesh.instanceMatrix.addUpdateRange(0,next*16);
+        mesh.instanceMatrix.needsUpdate=true;
+        if(rgb) {
+          mesh.instanceColor.addUpdateRange(0,next*3);
+          mesh.instanceColor.needsUpdate=true;
+        }
+      }
     }
   };
   return enabled=>{high=enabled;dirty=true;};

@@ -3,10 +3,12 @@ import { createSoundscape } from './core/audio.js';
 import { createFirstPersonControls } from './core/controls.js';
 import { startGlide } from './core/glide.js';
 import { createShortcutManager } from './core/shortcuts.js';
+import { createMotionPreference } from './core/motionPreference.js';
 import { buildValley, bookmarks } from './scenes/valley.js';
 import { tierAt } from './scenes/valleyPlan.js';
 
 const byId = id => document.getElementById(id);
+const motionPreference = createMotionPreference();
 const isMobile = window.matchMedia('(pointer: coarse)').matches ||
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
 document.documentElement.classList.toggle('is-mobile', isMobile);
@@ -15,7 +17,7 @@ const engine = createEngine(byId('app'), isMobile);
 const { renderer, camera, timer } = engine;
 const audio = createSoundscape(isMobile, shortcuts);
 const world = buildValley(engine, isMobile);
-const controls = createFirstPersonControls(camera, renderer.domElement, world.constrain, shortcuts);
+const controls = createFirstPersonControls(camera, renderer.domElement, world.constrain, motionPreference, shortcuts);
 const locations = ['first','second','third'].map(byId);
 let current=1, entered=false, glide=null;
 camera.position.set(0,1.75,85);
@@ -34,6 +36,26 @@ function toggleLens() {
 }
 lens.onclick = toggleLens;
 
+const motionButton = byId('motion');
+function syncMotionButton(reduced) {
+  motionButton.setAttribute('aria-pressed', String(reduced));
+  if (reduced) glide = null;
+}
+syncMotionButton(motionPreference.isReduced());
+motionPreference.subscribe(syncMotionButton);
+function toggleMotion() {
+  motionPreference.toggle();
+}
+motionButton.onclick = toggleMotion;
+
+const lookButtons = [
+  ['look-up', 'Look Up', 'R'],
+  ['look-left', 'Look Left', 'Q'],
+  ['look-center', 'Center View', 'X'],
+  ['look-right', 'Look Right', 'E'],
+  ['look-down', 'Look Down', 'F']
+];
+
 function syncShortcutUI(mode) {
   if (shortcutsBtn) {
     shortcutsBtn.textContent = shortcuts.getButtonLabel();
@@ -49,6 +71,28 @@ function syncShortcutUI(mode) {
     lens.removeAttribute('aria-keyshortcuts');
     lens.title = 'Toggle lens';
   }
+  if (motionButton) {
+    const motionKey = isMobile ? null : shortcuts.formatKey('R');
+    if (motionKey) {
+      motionButton.setAttribute('aria-keyshortcuts', motionKey);
+      motionButton.title = `Toggle reduced motion (${motionKey})`;
+    } else {
+      motionButton.removeAttribute('aria-keyshortcuts');
+      motionButton.title = 'Toggle reduced motion';
+    }
+  }
+  for (const [id, label, key] of lookButtons) {
+    const btn = byId(id);
+    if (!btn) continue;
+    const formatted = isMobile ? null : shortcuts.formatKey(key);
+    if (formatted) {
+      btn.setAttribute('aria-keyshortcuts', formatted);
+      btn.title = `${label} (${formatted})`;
+    } else {
+      btn.removeAttribute('aria-keyshortcuts');
+      btn.title = label;
+    }
+  }
   locations.forEach((button, index) => {
     const digitKey = isMobile ? null : shortcuts.formatKey(String(index + 1));
     if (digitKey) button.setAttribute('aria-keyshortcuts', digitKey);
@@ -56,9 +100,9 @@ function syncShortcutUI(mode) {
   });
   if (hudHint) {
     if (mode === 'single') {
-      hudHint.innerHTML = 'WASD / Arrows · Walk &nbsp; Shift · Sprint &nbsp; Drag · Look &nbsp; <small title="Press H to hide or restore all controls">H · Hide HUD</small>';
+      hudHint.innerHTML = 'WASD / Arrows · Walk &nbsp; Shift · Sprint &nbsp; Drag / QERF · Look &nbsp; X · Level &nbsp; <small title="Press H to hide or restore all controls">H · Hide HUD</small>';
     } else if (mode === 'alt') {
-      hudHint.innerHTML = 'Alt+WASD / Arrows · Walk &nbsp; Shift · Sprint &nbsp; Drag · Look &nbsp; <small title="Press Alt+H to hide or restore all controls">Alt+H · Hide HUD</small>';
+      hudHint.innerHTML = 'Alt+WASD / Arrows · Walk &nbsp; Shift · Sprint &nbsp; Drag / Alt+QERF · Look &nbsp; Alt+X · Level &nbsp; <small title="Press Alt+H to hide or restore all controls">Alt+H · Hide HUD</small>';
     } else {
       hudHint.innerHTML = 'Arrows · Walk &nbsp; Shift · Sprint &nbsp; Drag · Look &nbsp; <small title="Character key shortcuts are off">Shortcuts off</small>';
     }
@@ -95,8 +139,27 @@ if (isMobile) {
 function travel(id) {
   if (!entered) return;
   controls.reset();
-  glide=startGlide(camera,controls,world,bookmarks[id-1]);
+  glide=startGlide(camera,controls,world,bookmarks[id-1],motionPreference);
 }
+
+const LOOK_YAW_STEP = 0.22;
+const LOOK_PITCH_STEP = 0.16;
+
+function lookBy(deltaYaw, deltaPitch) {
+  if (!takeControl()) return;
+  controls.rotateBy(deltaYaw, deltaPitch);
+}
+
+function centerLook() {
+  if (!takeControl()) return;
+  controls.resetLook();
+}
+
+byId('look-left').addEventListener('click', () => lookBy(LOOK_YAW_STEP, 0));
+byId('look-right').addEventListener('click', () => lookBy(-LOOK_YAW_STEP, 0));
+byId('look-up').addEventListener('click', () => lookBy(0, LOOK_PITCH_STEP));
+byId('look-down').addEventListener('click', () => lookBy(0, -LOOK_PITCH_STEP));
+byId('look-center').addEventListener('click', centerLook);
 
 locations.forEach((button,i) => { button.onclick = () => travel(i+1); });
 renderer.domElement.addEventListener('mousedown', takeControl);
@@ -105,6 +168,27 @@ window.addEventListener('keydown', e => {
   if (/^Arrow/.test(e.code) || shortcuts.matchesMovement(e)) takeControl();
   if (!shortcuts.matchesModifier(e)) return;
   const isAlt = shortcuts.getMode() === 'alt';
+  if (e.code === 'KeyQ') {
+    if (isAlt) e.preventDefault();
+    lookBy(LOOK_YAW_STEP, 0);
+  }
+  if (e.code === 'KeyE') {
+    if (isAlt) e.preventDefault();
+    lookBy(-LOOK_YAW_STEP, 0);
+  }
+  if (e.code === 'KeyR') {
+    if (isAlt) e.preventDefault();
+    lookBy(0, LOOK_PITCH_STEP);
+    toggleMotion();
+  }
+  if (e.code === 'KeyF') {
+    if (isAlt) e.preventDefault();
+    lookBy(0, -LOOK_PITCH_STEP);
+  }
+  if (e.code === 'KeyX') {
+    if (isAlt) e.preventDefault();
+    centerLook();
+  }
   if (e.code === 'KeyC') {
     if (isAlt) e.preventDefault();
     toggleLens();
@@ -149,10 +233,15 @@ engine.warmup().then(() => {
 });
 byId('enter-btn').onclick = () => {
   entered=true;
+  controls.reset();
   const overlay = byId('overlay');
   overlay.inert = true;
   overlay.classList.add('hidden');
-  setTimeout(() => overlay.remove(),550);
+  if (motionPreference.isReduced()) {
+    overlay.remove();
+  } else {
+    setTimeout(() => overlay.remove(),550);
+  }
   byId('interface').hidden = false;
   audio.onEnter();
 };

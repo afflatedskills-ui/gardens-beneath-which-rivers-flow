@@ -1,10 +1,21 @@
 import * as THREE from 'three';
 import { MOVEMENT_CODES } from './shortcuts.js';
 
-export function createFirstPersonControls(camera, domElement, constrain, shortcuts = null) {
+const MIN_PITCH = -1.15;
+const MAX_PITCH = 1.25;
+const DEFAULT_PITCH = 0.12;
+const LOOK_YAW_SPEED = 1.5;
+const LOOK_PITCH_SPEED = 1.15;
+const LOOK_CODES = new Set(['KeyQ', 'KeyE', 'KeyR', 'KeyF']);
+
+export function createFirstPersonControls(camera, domElement, constrain, motionPreference = null, shortcuts = null) {
+  if (motionPreference && typeof motionPreference.isReduced !== 'function' && typeof motionPreference.matchesMovement === 'function') {
+    shortcuts = motionPreference;
+    motionPreference = null;
+  }
   const state = {
     yaw: 0,
-    pitch: 0.12, // slight upward sightline toward the monumental trunk & canopy
+    pitch: DEFAULT_PITCH, // slight upward sightline toward the monumental trunk & canopy
     keys: new Set(),
     dragging: false,
     lastX: 0,
@@ -16,35 +27,53 @@ export function createFirstPersonControls(camera, domElement, constrain, shortcu
 
   // Keep the walking position independent of the transient lens offsets.
   const body = camera.position.clone();
+  const isReducedMotion = () => Boolean(motionPreference?.isReduced?.());
   let elapsed = 0, phase = 0, stride = 0, lean = 0, previousYaw = 0;
   const applyRotation = () => {
     camera.rotation.order = 'YXZ';
     camera.rotation.y = state.yaw;
+    if (isReducedMotion()) {
+      camera.rotation.x = state.pitch;
+      camera.rotation.z = 0;
+      return;
+    }
     const breath = .0018 * (.72 * Math.sin(1.37 * elapsed) + .28 * Math.sin(2.21 * elapsed));
     camera.rotation.x = state.pitch + breath;
     camera.rotation.z = THREE.MathUtils.clamp(lean + .0012 * Math.sin(.93 * elapsed)
       + .0005 * Math.sin(1.83 * elapsed), -.028, .028);
   };
   applyRotation();
+  motionPreference?.subscribe?.((reduced) => {
+    if (reduced) {
+      elapsed = phase = stride = lean = 0;
+      previousYaw = state.yaw;
+      camera.position.copy(body);
+      applyRotation();
+    }
+  });
 
-  function clearMovementKeys() {
+  function clearCharacterKeys() {
     for (const code of MOVEMENT_CODES) state.keys.delete(code);
+    for (const code of LOOK_CODES) state.keys.delete(code);
   }
 
   window.addEventListener('keydown', (e) => {
-    if (shortcuts && shortcuts.isMovementCode(e.code)) {
-      if (!shortcuts.matchesMovement(e)) return;
+    const isCharKey = (shortcuts && shortcuts.isMovementCode(e.code)) || LOOK_CODES.has(e.code);
+    if (shortcuts && isCharKey) {
+      if (!shortcuts.matchesModifier(e)) return;
       if (shortcuts.getMode() === 'alt' && e.preventDefault) e.preventDefault();
+    } else if (e.ctrlKey || e.altKey || e.metaKey) {
+      return;
     }
     state.keys.add(e.code);
   });
   window.addEventListener('keyup', (e) => {
     state.keys.delete(e.code);
     if (shortcuts && shortcuts.getMode() === 'alt' && (e.code === 'AltLeft' || e.code === 'AltRight')) {
-      clearMovementKeys();
+      clearCharacterKeys();
     }
   });
-  if (shortcuts) shortcuts.onChange(clearMovementKeys);
+  if (shortcuts) shortcuts.onChange(clearCharacterKeys);
 
   domElement.addEventListener('mousedown', (e) => {
     state.dragging = true;
@@ -60,7 +89,7 @@ export function createFirstPersonControls(camera, domElement, constrain, shortcu
     state.lastX = e.clientX;
     state.lastY = e.clientY;
     state.yaw -= dx * 0.0022;
-    state.pitch = THREE.MathUtils.clamp(state.pitch - dy * 0.0022, -1.15, 1.25);
+    state.pitch = THREE.MathUtils.clamp(state.pitch - dy * 0.0022, MIN_PITCH, MAX_PITCH);
     applyRotation();
   });
 
@@ -110,7 +139,7 @@ export function createFirstPersonControls(camera, domElement, constrain, shortcu
           if (id === walking?.id) steer(touch);
           if (id === looking?.id) {
             state.yaw -= (x - looking.x) * 0.004;
-            state.pitch = THREE.MathUtils.clamp(state.pitch - (y - looking.y) * 0.004, -1.15, 1.25);
+            state.pitch = THREE.MathUtils.clamp(state.pitch - (y - looking.y) * 0.004, MIN_PITCH, MAX_PITCH);
             looking.x = x;
             looking.y = y;
             applyRotation();
@@ -132,6 +161,17 @@ export function createFirstPersonControls(camera, domElement, constrain, shortcu
     document.addEventListener('visibilitychange', reset);
   }
 
+  function rotateBy(deltaYaw = 0, deltaPitch = 0) {
+    state.yaw += deltaYaw;
+    state.pitch = THREE.MathUtils.clamp(state.pitch + deltaPitch, MIN_PITCH, MAX_PITCH);
+    applyRotation();
+  }
+
+  function resetLook() {
+    state.pitch = THREE.MathUtils.clamp(DEFAULT_PITCH, MIN_PITCH, MAX_PITCH);
+    applyRotation();
+  }
+
   function reset() {
     releaseStick();
     looking = null;
@@ -140,7 +180,7 @@ export function createFirstPersonControls(camera, domElement, constrain, shortcu
   }
   window.addEventListener('blur', reset);
   return {
-    reset, enableTouch,
+    reset, enableTouch, rotateBy, resetLook,
     setPose(pos, yaw, pitch) {
       body.copy(pos);
       camera.position.copy(body);
@@ -153,15 +193,19 @@ export function createFirstPersonControls(camera, domElement, constrain, shortcu
     update(dt, getGroundY) {
       if (dt <= 0) return;
       elapsed += dt;
+      const allowCharKeys = !shortcuts || shortcuts.isCharacterKeyActive();
+      const yawInput = allowCharKeys ? ((state.keys.has('KeyQ') ? 1 : 0) - (state.keys.has('KeyE') ? 1 : 0)) : 0;
+      const pitchInput = allowCharKeys ? ((state.keys.has('KeyR') ? 1 : 0) - (state.keys.has('KeyF') ? 1 : 0)) : 0;
+      if (yawInput) state.yaw += yawInput * LOOK_YAW_SPEED * dt;
+      if (pitchInput) state.pitch = THREE.MathUtils.clamp(state.pitch + pitchInput * LOOK_PITCH_SPEED * dt, MIN_PITCH, MAX_PITCH);
       const { x, z } = body;
       move.set(0, 0, 0);
       forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
       right.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
-      const allowWasd = !shortcuts || shortcuts.isCharacterKeyActive();
-      if ((allowWasd && state.keys.has('KeyW')) || state.keys.has('ArrowUp')) move.add(forward);
-      if ((allowWasd && state.keys.has('KeyS')) || state.keys.has('ArrowDown')) move.sub(forward);
-      if ((allowWasd && state.keys.has('KeyD')) || state.keys.has('ArrowRight')) move.add(right);
-      if ((allowWasd && state.keys.has('KeyA')) || state.keys.has('ArrowLeft')) move.sub(right);
+      if ((allowCharKeys && state.keys.has('KeyW')) || state.keys.has('ArrowUp')) move.add(forward);
+      if ((allowCharKeys && state.keys.has('KeyS')) || state.keys.has('ArrowDown')) move.sub(forward);
+      if ((allowCharKeys && state.keys.has('KeyD')) || state.keys.has('ArrowRight')) move.add(right);
+      if ((allowCharKeys && state.keys.has('KeyA')) || state.keys.has('ArrowLeft')) move.sub(right);
       if (move.lengthSq() > 0) {
         move.normalize();
       }
@@ -175,6 +219,13 @@ export function createFirstPersonControls(camera, domElement, constrain, shortcu
       }
       const { damp, clamp } = THREE.MathUtils;
       body.y = damp(body.y, getGroundY(body.x, body.z) + state.eyeHeight, 19, dt);
+      if (isReducedMotion()) {
+        elapsed = phase = stride = lean = 0;
+        previousYaw = state.yaw;
+        camera.position.copy(body);
+        applyRotation();
+        return;
+      }
       // Measure travel after collision response so pushing a wall stays quiet.
       const dx = body.x - x, dz = body.z - z;
       const speed = Math.hypot(dx, dz) / (dt * state.speed);
