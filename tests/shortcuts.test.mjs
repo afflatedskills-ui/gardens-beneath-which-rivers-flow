@@ -223,21 +223,25 @@ test('audio routes KeyM through shortcut manager, syncs #sound label/aria-keysho
   sound.onEnter();
   assert.equal(resumeCalls, 1);
 
-  // Single mode: KeyM toggles mute.
+  // Single mode: KeyM toggles mute (aria-pressed updates while visible label stays Mute).
   win.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyM' }));
-  assert.equal(button.textContent, 'Unmute (M)');
+  assert.equal(button.textContent, 'Mute (M)');
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
   assert.equal(lastGainTarget, 0);
 
   // Alt mode: label updates, unmodified KeyM does nothing, Alt+KeyM unmutes.
   shortcuts.setMode('alt');
-  assert.equal(button.textContent, 'Unmute (Alt+M)');
+  assert.equal(button.textContent, 'Mute (Alt+M)');
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
   assert.equal(button.getAttribute('aria-keyshortcuts'), 'Alt+M');
 
   win.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyM' }));
-  assert.equal(button.textContent, 'Unmute (Alt+M)');
+  assert.equal(button.textContent, 'Mute (Alt+M)');
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
 
   win.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyM', altKey: true }));
   assert.equal(button.textContent, 'Mute (Alt+M)');
+  assert.equal(button.getAttribute('aria-pressed'), 'false');
   assert.equal(lastGainTarget, 1);
 
   // Off mode: label drops suffix, aria-keyshortcuts removed, KeyM and Alt+KeyM do nothing, click still toggles.
@@ -250,7 +254,8 @@ test('audio routes KeyM through shortcut manager, syncs #sound label/aria-keysho
   assert.equal(button.textContent, 'Mute');
 
   button.dispatchEvent(new Event('click'));
-  assert.equal(button.textContent, 'Unmute');
+  assert.equal(button.textContent, 'Mute');
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
   sound.dispose();
 });
 

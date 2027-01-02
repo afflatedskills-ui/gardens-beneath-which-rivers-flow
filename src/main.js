@@ -132,7 +132,6 @@ if (isMobile) {
     engine.setQuality(high);
     world.setQuality(high);
     quality.setAttribute('aria-pressed', String(high));
-    quality.textContent = high ? 'HQ' : 'Lite';
   };
 }
 
@@ -243,5 +242,6 @@ byId('enter-btn').onclick = () => {
     setTimeout(() => overlay.remove(),550);
   }
   byId('interface').hidden = false;
+  byId('audio-controls').hidden = false;
   audio.onEnter();
 };

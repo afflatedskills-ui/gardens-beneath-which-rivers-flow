@@ -174,56 +174,151 @@ function springFinish(material, name, surface, helpers = '', metalnessGLSL = '')
 // Parallel transport keeps the ridges and grain continuous through bends.
 // Batch the entire hierarchy and weld shading across the duplicated UV seam.
 function buildTree(group, random, bark) {
-  const positions = [], uv = [], filaments = [], hollows = [], bast = [], indices = [], seams = [], joins = [], crowns = [];
-  const spine = t => new V(
+  const branchCounts = [7, 7, 11, 0];
+  const levelSteps = [68, 26, 20, 6];
+  const levelSides = [112, 22, 9, 4];
+  const rootCount = 10, rootSteps = 39, rootSides = 42;
+  const joinRingCount = steps => {
+    let rings = 0;
+    for (let i = 0; i <= steps; i++) if (i / steps < 0.55) rings++;
+    return rings;
+  };
+  let totalVerts = 0, totalIndices = 0, totalSeams = 0, totalJoins = 0;
+  let branchesAtLevel = 1;
+  for (let level = 0; level < 4; level++) {
+    const steps = levelSteps[level], sides = levelSides[level];
+    totalVerts += branchesAtLevel * (steps + 1) * (sides + 1);
+    totalIndices += branchesAtLevel * steps * sides * 6;
+    totalSeams += branchesAtLevel * (steps + 1);
+    if (level > 0) totalJoins += branchesAtLevel * joinRingCount(steps) * (sides + 1);
+    branchesAtLevel *= branchCounts[level];
+  }
+  totalVerts += rootCount * (rootSteps + 1) * (rootSides + 1);
+  totalIndices += rootCount * rootSteps * rootSides * 6;
+  totalSeams += rootCount * (rootSteps + 1);
+  totalJoins += rootCount * joinRingCount(rootSteps) * (rootSides + 1);
+
+  const positions = new Float32Array(totalVerts * 3);
+  const bast = new Float32Array(totalVerts * 3);
+  const hollows = new Float32Array(totalVerts);
+  const filaments = new Float32Array(totalVerts);
+  const uv = new Float32Array(totalVerts * 2);
+  const indices = new (totalVerts <= 65535 ? Uint16Array : Uint32Array)(totalIndices);
+  const seams = new Uint32Array(totalSeams * 2);
+  const joinIdx = new Uint32Array(totalJoins);
+  const joinRadial = new Float32Array(totalJoins * 3);
+  const joinBlend = new Float32Array(totalJoins);
+  const crowns = [];
+  let vertCursor = 0, idxCursor = 0, seamCursor = 0, joinCursor = 0;
+
+  const center = new V(), prevCenter = new V(), pPlus = new V(), pMinus = new V();
+  const tangent = new V(), axis = new V(), across = new V();
+  const spine = (t, out = new V()) => out.set(
     0.74 * sin(6 * t) - 0.84 * t,
     -1.4 + 18.8 * t,
     0.53 * sin(8 * t) + 0.21 * sin(14 * t)
   );
   function loft(path, radius, steps, sides, order, phase, parent = null) {
-    let axis, last, length = 0;
+    let hasAxis = false, hasLast = false, length = 0;
     const repeats = Math.max(1, Math.round(radius(0) * 1.7));
-    const radius0 = order<0 ? 1.96 : order===0 ? 4.67 : .85;
+    const radius0 = order < 0 ? 1.96 : order === 0 ? 4.67 : .85;
+    const hasGrain = order <= 0;
+    const uvTwistScale = hasGrain ? .085 : .19;
+    const invUvLen = 1 / (order >= 2 ? 2.8 : 6);
+    const invSides = 1 / sides;
+    const pox = parent ? parent.origin.x : 0;
+    const poy = parent ? parent.origin.y : 0;
+    const poz = parent ? parent.origin.z : 0;
+    const pdx = parent ? parent.direction.x : 0;
+    const pdy = parent ? parent.direction.y : 0;
+    const pdz = parent ? parent.direction.z : 0;
     for (let i = 0; i <= steps; i++) {
-      const t = i / steps, center = path(t);
-      const tangent = path(Math.min(1, t + 0.002)).sub(path(Math.max(0, t - 0.002))).normalize();
-      if (!axis) axis = abs(tangent.x) < 0.9 ? new V(1, 0, 0) : new V(0, 0, 1);
+      const t = i / steps;
+      path(t, center);
+      path(Math.min(1, t + 0.002), pPlus);
+      path(Math.max(0, t - 0.002), pMinus);
+      tangent.subVectors(pPlus, pMinus).normalize();
+      if (!hasAxis) {
+        if (abs(tangent.x) < 0.9) axis.set(1, 0, 0);
+        else axis.set(0, 0, 1);
+        hasAxis = true;
+      }
       axis.addScaledVector(tangent, -axis.dot(tangent)).normalize();
-      const across = new V().crossVectors(tangent, axis);
-      if (last) length += last.distanceTo(center);
-      last = center;
-      const start = positions.length / 3;
-      seams.push([start, start + sides]);
+      across.crossVectors(tangent, axis);
+      if (hasLast) length += prevCenter.distanceTo(center);
+      prevCenter.copy(center);
+      hasLast = true;
+      const start = vertCursor;
+      seams[seamCursor++] = start;
+      seams[seamCursor++] = start + sides;
       const twist = phase + 1.42 * t + 0.27 * sin(t * 7 + phase);
       const flare = order === 0 ? 0.14 + 0.79 * exp(-7 * Math.max(0, t - 0.07)) : 0.12;
       const ringRadius = radius(t);
+      const filament = order === 3 ? 0.77 + 0.18 * t : order === 2 ? 0.29 * t : 0;
+      const uvV = length * invUvLen;
+      const bastZ = length * .16;
+      const twistUv = twist * uvTwistScale;
+      const twistBast = twist * .22;
+      const doJoin = parent && t < 0.55;
+      const blend = doJoin ? 1 - smooth(t, 0.12, 0.55) : 0;
+      const cx = center.x, cy = center.y, cz = center.z;
+      const ax = axis.x, ay = axis.y, az = axis.z;
+      const bx = across.x, by = across.y, bz = across.z;
       for (let j = 0; j <= sides; j++) {
-        const a = TAU * j / sides;
-        const lobes = cos(4 * a + twist) ** 6 + 0.49 * cos(7 * a - twist) ** 4
-          + 0.22 * cos(11 * a + 2 * twist) ** 4;
-        const grain = .019*sin(22*a+3*twist)+.009*sin(41*a-5*twist);
-        const r = ringRadius * (1 + flare * lobes + 0.043 * sin(3 * a + twist) + (order<=0 ? grain : 0));
-        bast.push(radius0*cos(a+twist*.22),radius0*sin(a+twist*.22),length*.16);
-        hollows.push(1-smooth(lobes, .018, .81));
-        const p = center.clone().addScaledVector(axis, r * cos(a)).addScaledVector(across, r * sin(a));
-        positions.push(p.x, p.y, p.z);
-        filaments.push(order === 3 ? 0.77 + 0.18 * t : order === 2 ? 0.29 * t : 0);
-        uv.push(repeats * j / sides + twist * (order<=0 ? .085 : .19), length / (order >= 2 ? 2.8 : 6));
-        const k = start + j;
-        if (parent && t < 0.55) {
-          const radial = p.clone().sub(parent.origin).projectOnPlane(parent.direction).normalize();
-          joins.push([k, radial, 1 - smooth(t, 0.12, 0.55)]);
+        const uFrac = j * invSides;
+        const a = TAU * uFrac;
+        const c4 = cos(4 * a + twist), c4_2 = c4 * c4;
+        const c7 = cos(7 * a - twist), c7_2 = c7 * c7;
+        const c11 = cos(11 * a + 2 * twist), c11_2 = c11 * c11;
+        const lobes = c4_2 * c4_2 * c4_2 + 0.49 * c7_2 * c7_2 + 0.22 * c11_2 * c11_2;
+        const grain = hasGrain ? .019 * sin(22 * a + 3 * twist) + .009 * sin(41 * a - 5 * twist) : 0;
+        const r = ringRadius * (1 + flare * lobes + 0.043 * sin(3 * a + twist) + grain);
+        const k = vertCursor++;
+        const v3 = k * 3;
+        const ba = a + twistBast;
+        bast[v3] = radius0 * cos(ba);
+        bast[v3 + 1] = radius0 * sin(ba);
+        bast[v3 + 2] = bastZ;
+        hollows[k] = 1 - smooth(lobes, .018, .81);
+        const rca = r * cos(a), rsa = r * sin(a);
+        const px = cx + ax * rca + bx * rsa;
+        const py = cy + ay * rca + by * rsa;
+        const pz = cz + az * rca + bz * rsa;
+        positions[v3] = px;
+        positions[v3 + 1] = py;
+        positions[v3 + 2] = pz;
+        filaments[k] = filament;
+        const v2 = k * 2;
+        uv[v2] = repeats * uFrac + twistUv;
+        uv[v2 + 1] = uvV;
+        if (doJoin) {
+          let dx = px - pox, dy = py - poy, dz = pz - poz;
+          const dot = dx * pdx + dy * pdy + dz * pdz;
+          dx -= pdx * dot; dy -= pdy * dot; dz -= pdz * dot;
+          const len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+          const jc = joinCursor++;
+          joinIdx[jc] = k;
+          const j3 = jc * 3;
+          joinRadial[j3] = dx / len;
+          joinRadial[j3 + 1] = dy / len;
+          joinRadial[j3 + 2] = dz / len;
+          joinBlend[jc] = blend;
         }
         if (i && j < sides) {
           const b = k - sides - 1;
-          indices.push(b, b + 1, k, k, b + 1, k + 1);
+          indices[idxCursor++] = b;
+          indices[idxCursor++] = b + 1;
+          indices[idxCursor++] = k;
+          indices[idxCursor++] = k;
+          indices[idxCursor++] = b + 1;
+          indices[idxCursor++] = k + 1;
         }
       }
     }
   }
 
   function fork(level, path, baseRadius, angle, phase = 0, join = null) {
-    const count = [7, 7, 11, 0][level];
+    const count = branchCounts[level];
     const weights = Array.from({ length: count }, () => 0.72 + random() * 0.56);
     const area = weights.reduce((s, w) => s + w ** 2.25, 0);
     const first = level ? 0.32 : 0.62;
@@ -243,7 +338,7 @@ function buildTree(group, random, bark) {
       }
       return pipeRadius * remaining ** (1 / 2.25);
     }
-    loft(path, taper, [68, 26, 20, 16][level], [112, 22, 9, 6][level], level, phase, join);
+    loft(path, taper, levelSteps[level], levelSides[level], level, phase, join);
     for (let i = 0; i < count; i++) {
       const { t, fraction } = splits[i];
       const childRadius = pipeRadius * fraction ** (1 / 2.25);
@@ -255,13 +350,20 @@ function buildTree(group, random, bark) {
       if (level) outward.lerp(polar(angle, 1, 0), 0.41).normalize();
       const side = new V(-outward.z, 0, outward.x);
       const phase = random() * TAU;
-      const limb = u => {
+      const ox = origin.x, oy = origin.y, oz = origin.z;
+      const dirX = direction.x, dirY = direction.y, dirZ = direction.z;
+      const outX = outward.x, outY = outward.y, outZ = outward.z;
+      const sideX = side.x, sideZ = side.z;
+      const limb = (u, out = new V()) => {
         const bow = sin(PI * u);
-        const p = origin.clone().addScaledVector(direction, reach * 0.24 * bow)
-          .addScaledVector(outward, reach * u * (0.6 + 0.4 * u))
-          .addScaledVector(side, reach * (0.14 * bow * sin(5 * u + phase) + 0.029 * u * sin(19 * u + phase)));
-        p.y += rise * (0.46 * u + 0.54 * u ** 3) + reach * 0.066 * sin(8 * u + phase) * bow;
-        return p;
+        const dS = reach * 0.24 * bow;
+        const oS = reach * u * (0.6 + 0.4 * u);
+        const sS = reach * (0.14 * bow * sin(5 * u + phase) + 0.029 * u * sin(19 * u + phase));
+        return out.set(
+          ox + dirX * dS + outX * oS + sideX * sS,
+          oy + dirY * dS + outY * oS + rise * (0.46 * u + 0.54 * u * u * u) + reach * 0.066 * sin(8 * u + phase) * bow,
+          oz + dirZ * dS + outZ * oS + sideZ * sS
+        );
       };
       fork(level + 1, limb, childRadius, Math.atan2(outward.z, outward.x), phase, { origin, direction });
       if (level === 1 || (level === 2 && random() < 0.72)) {
@@ -271,54 +373,70 @@ function buildTree(group, random, bark) {
   }
   fork(0, spine, 3.44, 0.23);
 
-  for (let i = 0; i < 10; i++) {
-    const a = i * TAU / 10 + 0.08 * sin(i * 7);
+  for (let i = 0; i < rootCount; i++) {
+    const a = i * TAU / rootCount + 0.08 * sin(i * 7);
     const reach = 8 + random() * 5, high = 3.8 + 2.6 * random();
-    const root = t => {
-      const p = polar(a + 0.15 * sin(6 * t + i) * t, 0.6 + t * reach, 0);
-      p.y = high * (1 - t) ** 3 + 0.8 * sin(PI * t) + 0.29 * sin(10 * t) - 1.12 * t;
-      return p;
+    const root = (t, out = new V()) => {
+      const ang = a + 0.15 * sin(6 * t + i) * t;
+      const rad = 0.6 + t * reach;
+      const omt = 1 - t;
+      return out.set(
+        cos(ang) * rad,
+        high * omt * omt * omt + 0.8 * sin(PI * t) + 0.29 * sin(10 * t) - 1.12 * t,
+        sin(ang) * rad
+      );
     };
-    loft(root, t => (2.18 - 1.6 * t) * (1 - t) ** 0.6, 39, 42, -1, a,
+    loft(root, t => (2.18 - 1.6 * t) * (1 - t) ** 0.6, rootSteps, rootSides, -1, a,
       { origin: spine((high + 1.4) / 18.8), direction: new V(0, 1, 0) });
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('bast', new THREE.Float32BufferAttribute(bast,3));
-  geo.setAttribute('hollow', new THREE.Float32BufferAttribute(hollows, 1));
-  geo.setAttribute('filament', new THREE.Float32BufferAttribute(filaments, 1));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(indices);
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('bast', new THREE.BufferAttribute(bast, 3));
+  geo.setAttribute('hollow', new THREE.BufferAttribute(hollows, 1));
+  geo.setAttribute('filament', new THREE.BufferAttribute(filaments, 1));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
   geo.computeVertexNormals();
-  const normals = geo.attributes.normal;
-  const n = new V();
-  for (const [i, radial, blend] of joins) {
-    n.fromBufferAttribute(normals, i).lerp(radial, blend).normalize();
-    normals.setXYZ(i, n.x, n.y, n.z);
+  const normArr = geo.attributes.normal.array;
+  for (let idx = 0; idx < joinCursor; idx++) {
+    const k3 = joinIdx[idx] * 3, j3 = idx * 3, b = joinBlend[idx], omb = 1 - b;
+    const nx = normArr[k3] * omb + joinRadial[j3] * b;
+    const ny = normArr[k3 + 1] * omb + joinRadial[j3 + 1] * b;
+    const nz = normArr[k3 + 2] * omb + joinRadial[j3 + 2] * b;
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    normArr[k3] = nx / len;
+    normArr[k3 + 1] = ny / len;
+    normArr[k3 + 2] = nz / len;
   }
-  for (const [i, j] of seams) {
-    n.fromBufferAttribute(normals, i).add(new V().fromBufferAttribute(normals, j)).normalize();
-    normals.setXYZ(i, n.x, n.y, n.z);
-    normals.setXYZ(j, n.x, n.y, n.z);
+  for (let s = 0; s < seamCursor; s += 2) {
+    const i3 = seams[s] * 3, j3 = seams[s + 1] * 3;
+    const nx = normArr[i3] + normArr[j3];
+    const ny = normArr[i3 + 1] + normArr[j3 + 1];
+    const nz = normArr[i3 + 2] + normArr[j3 + 2];
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    const ux = nx / len, uy = ny / len, uz = nz / len;
+    normArr[i3] = normArr[j3] = ux;
+    normArr[i3 + 1] = normArr[j3 + 1] = uy;
+    normArr[i3 + 2] = normArr[j3 + 2] = uz;
   }
   group.add(new THREE.Mesh(geo, bark));
-  return { crowns, wood:geo };
+  return { crowns, wood: geo };
 }
 
 // Bend each spray along its midrib and curl the two margins back at
 // different heights. All crowns still share a single instanced draw.
 function canopySpray() {
-  const rows=[];
-  for(let j=0;j<=4;j++){
-    const v=j/4, arch=sin(PI*v);
-    const row=[];
-    for(let i=0;i<=4;i++){
-      const u=.5*i-1;
-      const x=.5*u*(.79+.21*arch)+.042*arch;
-      const y=v-.5+.07*u*sin(4*v);
-      const z=.163*arch-.113*u*u+.062*u*(2*v-1)+.026*u*u*sin(9*v+u);
-      row.push([x,y,z,.5+.5*u,v]);
+  const rows = [];
+  for (let j = 0; j <= 2; j++) {
+    const v = j / 2, arch = sin(PI * v);
+    const row = [];
+    for (let i = 0; i <= 2; i++) {
+      const u = i - 1;
+      const x = .5 * u * (.79 + .21 * arch) + .042 * arch;
+      const y = v - .5 + .07 * u * sin(4 * v);
+      const z = .163 * arch - .113 * u * u + .062 * u * (2 * v - 1) + .026 * u * u * sin(9 * v + u);
+      row.push([x, y, z, .5 + .5 * u, v]);
     }
     rows.push(row);
   }
@@ -401,40 +519,63 @@ function canopy(group, crowns, random, time, fog = valleyFog) {
   for (const { center, size } of crowns) {
     const height = 0.45 + 0.42 * random();
     const base = 0.55 + 0.7 * random();
-    for (let j = 0; j < sprayCount(size); j++) {
+    const cx = center.x, cy = center.y, cz = center.z;
+    const crownArchOffset = 0.9 * cos(5 * Math.atan2(cz, cx));
+    const sprays = sprayCount(size);
+    for (let j = 0; j < sprays; j++) {
       const y = random() * 2 - 1, r = Math.cbrt(random()) * size * 1.095;
-      dummy.position.copy(polar(j * golden, r * Math.sqrt(1 - y * y), height * y * r)).add(center);
+      const a = j * golden, radial = r * Math.sqrt(1 - y * y);
+      const px = cx + cos(a) * radial;
+      const py = cy + height * y * r;
+      const pz = cz + sin(a) * radial;
+      dummy.position.set(px, py, pz);
       dummy.rotation.set(-random() * PI, random() * TAU, random() * TAU);
       const width = 0.95 + random() * 0.96;
       // Scallop the undersides of the inner sprays around the rising forks.
-      const radius = hypot(dummy.position.x, dummy.position.z);
-      const arch = 17.4 - 0.37 * radius + 0.9 * cos(5 * Math.atan2(center.z, center.x));
+      const radius = hypot(px, pz);
+      const arch = 17.4 - 0.37 * radius + crownArchOffset;
       const fleck = random();
-      if (dummy.position.y < arch) continue;
+      if (py < arch) continue;
       dummy.scale.set(width, width * 1.16, width);
       dummy.updateMatrix();
       leaves.setMatrixAt(i, dummy.matrix);
-      const light = smooth(radius * 0.52 + dummy.position.y * 0.55 + 1.5 * y, 10, 21);
+      const light = smooth(radius * 0.52 + py * 0.55 + 1.5 * y, 10, 21);
       tint.setHex(0x021914).lerp(core, 0.4 + 0.55 * fleck).lerp(fleck < 0.25 ? lime : jade, light)
         .multiplyScalar(base * (0.85 + 0.33 * y));
       leaves.setColorAt(i, tint);
-      centers.setXYZ(i++, center.x, center.y, center.z);
+      centers.setXYZ(i++, cx, cy, cz);
     }
   }
   // Interleave crowns so the Lite prefix thins the whole tree evenly.
-  const matrix = new THREE.Matrix4(), other = new THREE.Matrix4();
-  const swap=new THREE.Color();
-  for(let k=i-1;k>0;k--) {
-    const j=Math.floor(random()*(k+1));
-    leaves.getMatrixAt(k,matrix); leaves.getMatrixAt(j,other);
-    leaves.setMatrixAt(k,other); leaves.setMatrixAt(j,matrix);
-    leaves.getColorAt(k,tint); leaves.getColorAt(j,swap);
-    leaves.setColorAt(k,swap); leaves.setColorAt(j,tint);
-    for(let axis=0;axis<3;axis++) {
-      const a=3*k+axis,b=3*j+axis,tmp=centers.array[a];
-      centers.array[a]=centers.array[b]; centers.array[b]=tmp;
+  const matArr = leaves.instanceMatrix.array;
+  const colArr = leaves.instanceColor?.array;
+  const cenArr = centers.array;
+  for (let k = i - 1; k > 0; k--) {
+    const j = Math.floor(random() * (k + 1));
+    if (j === k) continue;
+    const mk = k * 16, mj = j * 16;
+    for (let m = 0; m < 16; m++) {
+      const tmp = matArr[mk + m];
+      matArr[mk + m] = matArr[mj + m];
+      matArr[mj + m] = tmp;
+    }
+    const ck = k * 3, cj = j * 3;
+    if (colArr) {
+      for (let c = 0; c < 3; c++) {
+        const tmp = colArr[ck + c];
+        colArr[ck + c] = colArr[cj + c];
+        colArr[cj + c] = tmp;
+      }
+    }
+    for (let c = 0; c < 3; c++) {
+      const tmp = cenArr[ck + c];
+      cenArr[ck + c] = cenArr[cj + c];
+      cenArr[cj + c] = tmp;
     }
   }
+  leaves.instanceMatrix.needsUpdate = true;
+  if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
+  centers.needsUpdate = true;
   leaves.count = i;
   group.add(leaves);
   return leaves;
