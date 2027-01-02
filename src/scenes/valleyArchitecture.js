@@ -1,6 +1,5 @@
 import { vistaShade } from '../core/vistaLight.js';
 import * as T from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { heightFog, vistaMaterial } from '../core/vistaAtmosphere.js';
 import { frame, vistaBatch } from './vistaBatch.js';
 
@@ -13,8 +12,15 @@ const lathe=(profile,sides)=>new T.LatheGeometry(profile.map(p=>new T.Vector2(..
 export function hollowPearl({radius,height,spring,arch,opening,thickness,doors=4,squareness=0}) {
   const positions=[],faces=[],angle=2*PI/doors;
   const columns=128/doors, jamb=8, vault=24, cap=28, roll=10;
-  const apex=jamb+vault;
+  const apex=jamb+vault, crown=apex+cap;
+  const cols=columns+1, rows=crown+1, depth=roll+1;
+  const index=new Int32Array(doors*cols*rows*depth).fill(-1);
   function point(bay,i,j,k) {
+    if(j===crown){bay=0;i=0;}
+    else if(j>=apex && i===columns){bay=(bay+1)%doors;i=0;}
+    const key=((bay*cols+i)*rows+j)*depth+k;
+    const cached=index[key];
+    if(cached!==-1)return cached;
     const turn=PI*k/roll, inset=thickness*(1-cos(turn))*.5;
     const curve=sin(turn)*thickness*.45;
     const rise=height-spring-inset;
@@ -30,9 +36,9 @@ export function hollowPearl({radius,height,spring,arch,opening,thickness,doors=4
     const extent=(Math.abs(sin(a))**n+Math.abs(cos(a))**n)**(-1/n);
     const r=(radius-inset)*cos(dome)*extent*(1-.036*(1-u)**2);
     positions.push(r*sin(a),y,r*cos(a));
-    return positions.length/3-1;
+    return index[key]=positions.length/3-1;
   }
-  // Weld the shared boundaries before computing normals. A single index
+  // Index shared boundaries directly before computing normals. A single index
   // at each pole and portal tip avoids a lighting seam across the shell.
   function patch(n,h,sample,reverse,pole=false) {
     let prior;
@@ -59,9 +65,8 @@ export function hollowPearl({radius,height,spring,arch,opening,thickness,doors=4
   const mesh=new T.BufferGeometry();
   mesh.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   mesh.setIndex(faces);
-  const shell=mergeVertices(mesh);
-  shell.computeVertexNormals();
-  return shell;
+  mesh.computeVertexNormals();
+  return mesh;
 }
 
 // One paired mould for all eight thresholds. Local +Z faces the garden.

@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Color, DoubleSide, Group, Matrix4, Raycaster, Vector3 } from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildPrecincts } from '../src/scenes/valley.js';
+import { hollowPearl } from '../src/scenes/valleyArchitecture.js';
 import { fallsZ, gates, getGroundY, grade, pearlZ, sources } from '../src/scenes/valleyPlan.js';
 import { materials, workshop } from '../src/scenes/valleyCraft.js';
 import { waterAndLand } from '../src/scenes/valleyWater.js';
@@ -230,4 +232,46 @@ test('eight grounded censers share three instanced draws and leave the pavilion 
     assert.equal(nav.free(x,z), false);
     assert.ok(nav.free(Math.abs(x) < 3 ? 0 : Math.sign(x)*15.43, z));
   }
+});
+
+test('hollowPearl indexes exact seam and pole counts and matches welded positions and normals', () => {
+  const specs = [
+    [{ radius: 3.19, height: 9.72, spring: 2.12, arch: 2.96, opening: .63, thickness: .4, squareness: 5 }, 19074],
+    [{ radius: 2.83, height: 7.36, spring: 2.38, arch: 2.04, opening: .65, thickness: .36, squareness: 6 }, 19074],
+    [{ radius: 5.42, height: 10.32, spring: 3.27, arch: 3.35, opening: .526, thickness: .54, doors: 2 }, 17794],
+  ];
+  for (const [spec, expectedVertices] of specs) {
+    const shell = hollowPearl(spec);
+    assert.equal(shell.attributes.position.count, expectedVertices);
+    const unwelded = shell.toNonIndexed();
+    unwelded.deleteAttribute('normal');
+    const welded = mergeVertices(unwelded);
+    welded.computeVertexNormals();
+    assert.equal(welded.attributes.position.count, expectedVertices);
+    assert.equal(welded.index.count, shell.index.count);
+    const posA = shell.attributes.position, normA = shell.attributes.normal;
+    const posB = welded.attributes.position, normB = welded.attributes.normal;
+    const idxA = shell.index, idxB = welded.index;
+    for (let i = 0; i < idxA.count; i++) {
+      const a = idxA.getX(i), b = idxB.getX(i);
+      assert.ok(Math.abs(posA.getX(a) - posB.getX(b)) < 1e-5);
+      assert.ok(Math.abs(posA.getY(a) - posB.getY(b)) < 1e-5);
+      assert.ok(Math.abs(posA.getZ(a) - posB.getZ(b)) < 1e-5);
+      assert.ok(Math.abs(normA.getX(a) - normB.getX(b)) < 1e-5);
+      assert.ok(Math.abs(normA.getY(a) - normB.getY(b)) < 1e-5);
+      assert.ok(Math.abs(normA.getZ(a) - normB.getZ(b)) < 1e-5);
+    }
+  }
+  const singleDoor = hollowPearl({ radius: 5.42, height: 10.32, spring: 3.27, arch: 3.35, opening: .526, thickness: .54, doors: 1 });
+  const { index, attributes } = singleDoor;
+  const edges = new Set(), n = attributes.position.count;
+  for (let i = 0; i < index.count; i += 3) {
+    for (let j = 0; j < 3; j++) {
+      const a = index.getX(i + j), b = index.getX(i + (j + 1) % 3);
+      assert.notEqual(a, b);
+      assert.ok(!edges.has(a * n + b));
+      edges.add(a * n + b);
+    }
+  }
+  for (const key of edges) assert.ok(edges.has((key % n) * n + Math.floor(key / n)));
 });

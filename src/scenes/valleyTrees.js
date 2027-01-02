@@ -65,7 +65,7 @@ function treeGeometry(kind,far) {
     if(!far && path.length>2){
       const spine=new T.CatmullRomCurve3(path);
       const radius=new T.CatmullRomCurve3(radii.map((r,i)=>new V(i,r,0)));
-      const g=tapered(spine,arm?18:28,arm?14:24,t=>{
+      const g=tapered(spine,arm?8:12,arm?6:10,t=>{
         const r=radius.getPoint(spine.getUtoTmapping(t)).y;
         if(arm) return r;
         const collar=needle?0:.026*Math.exp(-(((t-.456)/.104)**2));
@@ -103,7 +103,7 @@ function treeGeometry(kind,far) {
   // unfolds across its crown. The bends are baked into each prototype.
   function cluster(center,w,h,angle,light) {
     const bed=kind===SHRUB;
-    const steps=far?1:bed?3:4;
+    const steps=far?1:bed?2:4;
     const rows=far?2:steps;
     for(let i=0;i<5;i++) {
       const phase=angle*3.7+i*2.4, top=i===4;
@@ -144,7 +144,6 @@ function treeGeometry(kind,far) {
       const a=2*PI*i/leaders+.13*sin(4*i);
       const r=.37+.072*sin(2.4*i);
       const bud=new V(r*cos(a),.47-.85*r+.04*cos(3*i),r*sin(a));
-      if(!far)bough([new V(0,-.08,0),bud],[.029,.009],5);
       const size=.42+.053*cos(2.6*i);
       cluster(bud,size,size*.92,a,.73+.085*cos(4*i));
     }
@@ -172,7 +171,7 @@ function treeGeometry(kind,far) {
         // A shorter, oblique lateral grows out of each main plume.
         // It carries the feathery contour around a grazing view.
         for(let fork=0;fork<(far?1:2);fork++) {
-          const cols=far||fork?2:3, rows=far||fork?2:4;
+          const cols=far?2:fork?1:2, rows=far||fork?2:3;
           const turn=k%2?1:-1;
           for(let b=0;b<=rows;b++)for(let c=0;c<=cols;c++) {
             const u=2*c/cols-1,v=b/rows, h=fork ? .31+.58*v : v;
