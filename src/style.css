@@ -119,7 +119,9 @@ html.is-mobile {
 }
 .is-mobile #hud span { display:none }
 .is-mobile #hud button { min-height:40px; padding:8px 11px }
-.is-mobile #quality { display:block; color:var(--gold); background:#efd19318; min-width:48px }
+.is-mobile #quality { display:block; min-width:48px }
+.is-mobile #quality[aria-pressed="true"] { color:#ffe8b5; background:#efd19326; box-shadow:inset 0 0 0 1px #e6c78a99 }
+.is-mobile #quality[aria-pressed="false"] { color:#b8ccc3; background:transparent; box-shadow:inset 0 0 0 1px #ffffff24 }
 .is-mobile #interface:not([hidden]) #mobile-joy {
   display:grid;
   place-items:center;
