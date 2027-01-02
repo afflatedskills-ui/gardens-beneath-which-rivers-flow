@@ -99,5 +99,6 @@ byId('enter-btn').onclick = () => {
   overlay.classList.add('hidden');
   setTimeout(() => overlay.remove(),550);
   byId('interface').hidden = false;
+  byId('audio-controls').hidden = false;
   audio.onEnter();
 };
