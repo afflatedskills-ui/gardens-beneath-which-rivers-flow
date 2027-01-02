@@ -7,6 +7,20 @@ import { buildValley, bookmarks } from './scenes/valley.js';
 import { tierAt } from './scenes/valleyPlan.js';
 
 const byId = id => document.getElementById(id);
+const statusAnnouncer = byId('status-announcer');
+let announceFrame = 0;
+function announce(message) {
+  if (!statusAnnouncer) return;
+  if (announceFrame) {
+    cancelAnimationFrame(announceFrame);
+    announceFrame = 0;
+  }
+  statusAnnouncer.textContent = '';
+  announceFrame = requestAnimationFrame(() => {
+    announceFrame = 0;
+    statusAnnouncer.textContent = message;
+  });
+}
 const motionPreference = createMotionPreference();
 const isMobile = window.matchMedia('(pointer: coarse)').matches ||
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
@@ -100,6 +114,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyH') {
     const ui = byId('interface');
     ui.inert = ui.classList.toggle('hud-hidden');
+    announce(ui.inert ? 'HUD hidden. Press H to show controls.' : 'HUD shown.');
   }
   if (/^[123]$/.test(e.key)) travel(Number(e.key));
 });
@@ -117,6 +132,8 @@ function animate(stamp) {
       locations[current-1].removeAttribute('aria-current');
       locations[tier-1].setAttribute('aria-current','location');
       current=tier;
+      const gardenName = locations[tier-1].textContent.replace(/^\d+\s*·\s*/, '').trim();
+      announce(`Entered ${gardenName}.`);
     }
     audio.update(camera.position,world.bankDistance(camera.position),camera.rotation.y);
   }
@@ -129,6 +146,7 @@ engine.warmup().then(() => {
   timer.reset();
   requestAnimationFrame(animate);
   byId('enter-btn').disabled = false;
+  announce('Garden ready. Select Enter to begin.');
 });
 byId('enter-btn').onclick = () => {
   entered=true;
