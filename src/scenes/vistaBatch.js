@@ -40,7 +40,7 @@ export function frame(origin, yaw, scale=1) {
 // Valley-wide batches have enormous bounding spheres. Partition their
 // transforms into small cells once, then submit only cells in the frustum.
 // Keep one draw per material/prototype and leave buffers alone while still.
-export function cullValleyInstances(scene,group,dynamic=[]) {
+export function cullValleyInstances(scene,group,dynamic=[],liteDensity=new Map()) {
   const batches=[];
   const transform=new T.Matrix4(), sphere=new T.Sphere();
   group.updateWorldMatrix(true,true);
@@ -55,6 +55,13 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
     const matrices=instanceMatrix.array.slice(), colors=instanceColor?.array.slice();
     instanceMatrix.setUsage(T.DynamicDrawUsage);
     instanceColor?.setUsage(T.DynamicDrawUsage);
+    const extras=[];
+    for(const attr of Object.values(geometry.attributes)) {
+      if(!attr?.isInstancedBufferAttribute) continue;
+      attr.setUsage(T.DynamicDrawUsage);
+      extras.push({attr,source:attr.array.slice(),itemSize:attr.itemSize});
+    }
+    const density=liteDensity?.get?.(mesh) ?? mesh.userData.liteDensity ?? 1;
     for(let i=0;i<mesh.count;i++) {
       mesh.getMatrixAt(i,transform);
       transform.premultiply(mesh.matrixWorld);
@@ -68,7 +75,7 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
     }
     // Include the wind displacement at the tips of the leaf cards.
     for(const cell of cells.values()) cell.bounds.radius+=.32;
-    batches.push({mesh,cells:Array.from(cells.values()),matrices,colors});
+    batches.push({mesh,cells:Array.from(cells.values()),matrices,colors,extras,liteDensity:density,lastDensity:null});
   });
   const clip=new T.Matrix4(),last=new T.Matrix4(),frustum=new T.Frustum();
   let high=true, dirty=true;
@@ -78,11 +85,14 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
     dirty=false;
     last.copy(clip);
     frustum.setFromProjectionMatrix(clip);
-    for(const {mesh,cells,matrices,colors} of batches) {
+    for(const batch of batches) {
+      const {mesh,cells,matrices,colors,extras}=batch;
       // Fine ribs and flutes are separate from the supporting arch, pier
       // or roof. Keep every silhouette and light, even on distant ridges.
       const limitDetail=!high && mesh.geometry.userData.fineRelief;
-      let changed=false;
+      const density=high?1:batch.liteDensity;
+      let changed=density!==batch.lastDensity;
+      batch.lastDensity=density;
       for(const cell of cells){
         const visible=frustum.intersectsSphere(cell.bounds) &&
           (!limitDetail || cell.bounds.distanceToPoint(camera.position)<48);
@@ -94,15 +104,27 @@ export function cullValleyInstances(scene,group,dynamic=[]) {
       let next=0;
       for(const cell of cells) {
         if(!cell.visible)continue;
-        for(const id of cell.ids) {
-          for(let j=0;j<16;j++)dst[next*16+j]=matrices[id*16+j];
-          if(rgb)for(let j=0;j<3;j++)rgb[next*3+j]=colors[id*3+j];
+        const limit=density<1?Math.floor(cell.ids.length*density):cell.ids.length;
+        for(let c=0;c<limit;c++) {
+          const id=cell.ids[c];
+          const dstM=next*16, srcM=id*16;
+          for(let j=0;j<16;j++)dst[dstM+j]=matrices[srcM+j];
+          if(rgb){
+            const dstC=next*3, srcC=id*3;
+            for(let j=0;j<3;j++)rgb[dstC+j]=colors[srcC+j];
+          }
+          for(let e=0;e<extras.length;e++) {
+            const {attr,source,itemSize}=extras[e];
+            const dstArr=attr.array, dstE=next*itemSize, srcE=id*itemSize;
+            for(let j=0;j<itemSize;j++)dstArr[dstE+j]=source[srcE+j];
+          }
           next++;
         }
       }
       mesh.count=next;
       mesh.instanceMatrix.needsUpdate=true;
       if(rgb)mesh.instanceColor.needsUpdate=true;
+      for(const {attr} of extras) attr.needsUpdate=true;
     }
   };
   return enabled=>{high=enabled;dirty=true;};
