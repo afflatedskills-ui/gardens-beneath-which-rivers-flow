@@ -235,6 +235,10 @@ engine.warmup().then(() => {
 byId('enter-btn').onclick = () => {
   entered=true;
   controls.reset();
+  byId('app-title').hidden = false;
+  byId('interface').hidden = false;
+  byId('audio-controls').hidden = false;
+  byId('app').focus({ preventScroll: true });
   const overlay = byId('overlay');
   overlay.inert = true;
   overlay.classList.add('hidden');
@@ -243,7 +247,5 @@ byId('enter-btn').onclick = () => {
   } else {
     setTimeout(() => overlay.remove(),550);
   }
-  byId('interface').hidden = false;
-  byId('audio-controls').hidden = false;
   audio.onEnter();
 };
