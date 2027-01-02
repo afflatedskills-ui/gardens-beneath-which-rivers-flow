@@ -39,17 +39,18 @@ test('src/main.js activates main h1 and moves focus to #app before removing #ove
   const enterBody = main.slice(enterStart);
 
   const unhideTitleIdx = enterBody.indexOf("byId('app-title').hidden = false");
-  const focusAppIdx = enterBody.indexOf("byId('app').focus(");
+  const focusAppIdx = enterBody.indexOf("focusManager.focusElement(byId('first'), hudToggle)");
   const inertOverlayIdx = enterBody.indexOf('overlay.inert = true');
   const removeOverlayIdx = enterBody.indexOf('overlay.remove()');
 
   assert.ok(unhideTitleIdx >= 0, 'enter handler must unhide #app-title');
-  assert.ok(focusAppIdx >= 0, 'enter handler must move focus to #app');
+  assert.ok(focusAppIdx >= 0, 'enter handler must move focus via focusManager');
   assert.ok(focusAppIdx < inertOverlayIdx, 'focus must move before marking #overlay inert');
   assert.ok(focusAppIdx < removeOverlayIdx, 'focus must move before removing #overlay');
 
-  // KeyH toggle remains scoped to #interface.
-  assert.match(main, /e\.code === 'KeyH'[\s\S]*?const ui = byId\('interface'\);[\s\S]*?ui\.inert = ui\.classList\.toggle\('hud-hidden'\);/);
+  // KeyH toggle remains scoped to #interface via toggleHud().
+  assert.match(main, /function toggleHud\(\)[\s\S]*?const ui = byId\('interface'\);[\s\S]*?ui\.inert = ui\.classList\.toggle\('hud-hidden'\);/);
+  assert.match(main, /e\.code === 'KeyH'[\s\S]*?toggleHud\(\);/);
 });
 
 test('src/style.css defines a reusable .sr-only utility class', () => {

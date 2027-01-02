@@ -4,6 +4,7 @@ import { createFirstPersonControls } from './core/controls.js';
 import { startGlide } from './core/glide.js';
 import { createShortcutManager } from './core/shortcuts.js';
 import { createMotionPreference } from './core/motionPreference.js';
+import { createFocusManager } from './core/focusManager.js';
 import { buildValley, bookmarks } from './scenes/valley.js';
 import { tierAt } from './scenes/valleyPlan.js';
 
@@ -23,6 +24,8 @@ function announce(message) {
   });
 }
 const motionPreference = createMotionPreference();
+const focusManager = createFocusManager();
+const hudToggle = byId('hud-toggle');
 const isMobile = window.matchMedia('(pointer: coarse)').matches ||
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
 document.documentElement.classList.toggle('is-mobile', isMobile);
@@ -168,6 +171,28 @@ function centerLook() {
   controls.resetLook();
 }
 
+function syncHudToggle(hidden) {
+  hudToggle.hidden = false;
+  hudToggle.setAttribute('aria-expanded', String(!hidden));
+  hudToggle.textContent = hidden ? 'Show HUD' : 'Hide HUD';
+}
+
+function toggleHud() {
+  if (!entered) return;
+  const activeBefore = document.activeElement;
+  const ui = byId('interface');
+  ui.inert = ui.classList.toggle('hud-hidden');
+  syncHudToggle(ui.inert);
+  announce(ui.inert ? 'HUD hidden. Press H to show controls.' : 'HUD shown.');
+  if (ui.inert) {
+    focusManager.rememberFocus(ui, activeBefore);
+    focusManager.focusElement(hudToggle);
+  } else {
+    focusManager.restoreFocus(byId('first'));
+  }
+}
+hudToggle.onclick = toggleHud;
+
 byId('look-left').addEventListener('click', () => lookBy(LOOK_YAW_STEP, 0));
 byId('look-right').addEventListener('click', () => lookBy(-LOOK_YAW_STEP, 0));
 byId('look-up').addEventListener('click', () => lookBy(0, LOOK_PITCH_STEP));
@@ -208,9 +233,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.code === 'KeyH') {
     if (isAlt) e.preventDefault();
-    const ui = byId('interface');
-    ui.inert = ui.classList.toggle('hud-hidden');
-    announce(ui.inert ? 'HUD hidden. Press H to show controls.' : 'HUD shown.');
+    toggleHud();
   }
   const tier = shortcuts.matchesDigit(e);
   if (tier) {
@@ -254,9 +277,11 @@ byId('enter-btn').onclick = () => {
   entered=true;
   controls.reset();
   byId('app-title').hidden = false;
-  byId('interface').hidden = false;
+  const ui = byId('interface');
+  ui.hidden = false;
   byId('audio-controls').hidden = false;
-  byId('app').focus({ preventScroll: true });
+  syncHudToggle(false);
+  focusManager.focusElement(byId('first'), hudToggle);
   const overlay = byId('overlay');
   overlay.inert = true;
   overlay.classList.add('hidden');

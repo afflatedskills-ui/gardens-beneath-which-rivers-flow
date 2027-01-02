@@ -139,7 +139,12 @@ test('src/main.js announces warmup readiness, garden tier changes, and KeyH HUD 
 
   assert.match(
     mainSource,
-    /if\s*\(e\.code === 'KeyH'\)\s*\{(?:\s*if\s*\(isAlt\)\s*e\.preventDefault\(\);)?\s*const ui = byId\('interface'\);\s*ui\.inert = ui\.classList\.toggle\('hud-hidden'\);\s*announce\(ui\.inert \? 'HUD hidden\. Press H to show controls\.' : 'HUD shown\.'\);\s*\}/,
-    'KeyH handler must announce HUD hidden and shown states'
+    /function toggleHud\(\)[\s\S]*?const ui = byId\('interface'\);\s*ui\.inert = ui\.classList\.toggle\('hud-hidden'\);[\s\S]*?announce\(ui\.inert \? 'HUD hidden\. Press H to show controls\.' : 'HUD shown\.'\);/,
+    'toggleHud must announce HUD hidden and shown states'
+  );
+  assert.match(
+    mainSource,
+    /if\s*\(e\.code === 'KeyH'\)\s*\{(?:\s*if\s*\(isAlt\)\s*e\.preventDefault\(\);)?\s*toggleHud\(\);\s*\}/,
+    'KeyH handler must invoke toggleHud'
   );
 });
