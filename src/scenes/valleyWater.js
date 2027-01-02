@@ -6,7 +6,7 @@ import { valleyFog } from '../core/vistaAtmosphere.js';
 import { vistaShade } from '../core/vistaLight.js';
 import { vistaBatch } from './vistaBatch.js';
 import { V, ribbon } from './valleyCraft.js';
-import { channel, grade, plantingMargin, gateWidth, rillZ, springs, sources, fallsZ } from './valleyPlan.js';
+import { channel, flights, grade, plantingMargin, gateWidth, rillZ, sections, springs, sources, fallsZ } from './valleyPlan.js';
 const {PI,abs}=Math;
 
 const liquids=[
@@ -353,7 +353,8 @@ function cascades(group,time) {
 // pearl bed rolls up to it, except across the open mouths of the forks.
 function lining(shop,m,rows,{axis=false,parent,track}={}) {
   const point=(x,y,z,u,v)=>axis ? [z,y,-x,u,v] : [x,y,z,u,v];
-  const bed=[],surface=[],frames=[],phases=[];
+  const bed=[],surface=[],frames=new Float32Array(rows.length*9),phases=new Float32Array(rows.length*6);
+  let f=0, p=0;
   // Share the main stream's coordinate system across both open throats.
   // Along the island distribute the extra travel gradually so the two
   // phases coincide again at the confluence.
@@ -383,8 +384,8 @@ function lining(shop,m,rows,{axis=false,parent,track}={}) {
       const u=s*w*inv;
       // Keep metric UVs intact. Only the phase of the animated pattern
       // needs to reconcile the unequal path lengths at a fork.
-      phases.push(offset*inv,arc-distances[i]+tangent*offset*inv);
-      frames.push(tangent,(1+s)*w*inv+1-lip(-1),(1-s)*w*inv+1-lip(1));
+      phases[p++]=offset*inv; phases[p++]=arc-distances[i]+tangent*offset*inv;
+      frames[f++]=tangent; frames[f++]=(1+s)*w*inv+1-lip(-1); frames[f++]=(1-s)*w*inv+1-lip(1);
       return point(x+s*w,y,z,u,distances[i]+tangent*u);
     }));
     for(const s of [-1,1]) {
@@ -399,8 +400,8 @@ function lining(shop,m,rows,{axis=false,parent,track}={}) {
   }
   shop.add(m.bed,ribbon(bed));
   const g=ribbon(surface);
-  g.setAttribute('phaseOffset',new T.Float32BufferAttribute(phases,2));
-  g.setAttribute('bankFrame',new T.Float32BufferAttribute(frames,3));
+  g.setAttribute('phaseOffset',new T.BufferAttribute(phases,2));
+  g.setAttribute('bankFrame',new T.BufferAttribute(frames,3));
   return g;
 }
 
@@ -466,41 +467,100 @@ export function waterAndLand(group,shop,m,time,light,random,mobile) {
   }
   const samples=8;
   const range=(a,b,step=1/samples)=>Array.from({length:Math.round((b-a)/step)+1},(_,i)=>a+i*step);
+  function adaptiveZ(lo,hi,extraKnots,stepFor) {
+    const raw=[lo,hi,...extraKnots].filter(z=>z>=lo-1e-6 && z<=hi+1e-6)
+      .map(z=>Math.min(hi,Math.max(lo,z))).sort((a,b)=>a-b);
+    const knots=[raw[0]];
+    for(let i=1;i<raw.length;i++) if(raw[i]-knots.at(-1)>1e-6) knots.push(raw[i]);
+    const out=[knots[0]];
+    for(let i=0;i<knots.length-1;i++) {
+      const a=knots[i], b=knots[i+1], span=b-a;
+      const step=stepFor(a,b,(a+b)/2);
+      const count=Math.max(1,Math.ceil(span/step));
+      for(let j=1;j<count;j++) out.push(a+span*j/count);
+      out.push(b);
+    }
+    return out;
+  }
+  const throats=[[-54,-52],[-28,-26],[36,38],[62,64]];
+  const forks=[[-54,-26],[36,64]];
+  const springCut=[rillZ-1.69,rillZ+1.69];
+  const marginCurves=[[26,30],[rillZ-5,rillZ-1.51],[rillZ+1.51,rillZ+5]];
+  const inAny=(z,spans)=>spans.some(([a,b])=>z>a && z<b);
+  const curvedReaches=[];
+  for(let i=0;i<sections.length-1;i++) {
+    const a=sections[i], b=sections[i+1];
+    if(a[1]!==b[1]||a[2]!==b[2]||a[3]!==b[3]||a[4]!==b[4]) curvedReaches.push([a[0],b[0]]);
+  }
+  const mainKnots=[
+    ...flights.flatMap(([south,north])=>[south,north]),
+    ...sections.map(s=>s[0]),
+    -89,-68,68,89,
+    ...throats.flat(),
+    -78,-69,
+    ...marginCurves.flat(),
+    rillZ-1.69,rillZ-1.5,rillZ+1.5,rillZ+1.69
+  ];
   // Continue past the southern threshold into the screen of trees.
-  const zRows=range(-80.5,113);
+  const zRows=adaptiveZ(-80.5,113,mainKnots,(_a,_b,mid)=>{
+    if(inAny(mid,throats)||inAny(mid,[springCut])) return 1/samples;
+    if(inAny(mid,curvedReaches)||inAny(mid,forks)||inAny(mid,marginCurves)) return .5;
+    return 4;
+  });
+  const zGrades=zRows.map(grade);
+  function zIndex(target) {
+    let lo=0, hi=zRows.length-1;
+    while(lo<=hi) {
+      const mid=(lo+hi)>>1, d=zRows[mid]-target;
+      if(abs(d)<1e-6) return mid;
+      if(d<0) lo=mid+1; else hi=mid-1;
+    }
+    throw new Error(`Missing zRow knot: ${target}`);
+  }
+  function zSlice(a,b) {
+    const start=zIndex(a), end=zIndex(b)+1;
+    return {start,end,zs:zRows.slice(start,end),ys:zGrades.slice(start,end)};
+  }
   const tracks=[0,1,2,3].map(id=>zRows.map(z=>channel(id,z)));
-  function land(zs,lo,hi,mat) {
-    const rows=zs.map((z,i)=>[[lo(z,i),grade(z),z],[hi(z,i),grade(z),z]]);
+  function land(zs,ys,lo,hi,mat) {
+    const rows=zs.map((z,i)=>{
+      const y=ys[i];
+      return [[lo(z,i),y,z],[hi(z,i),y,z]];
+    });
     shop.add(mat,ribbon(rows));
   }
-  land(range(-89,-80.5),z=>-gateWidth(z),gateWidth,m.paving);
-  const edgeRows=range(-132,113);
+  const northPavingRows=adaptiveZ(-89,-80.5,[],()=>4);
+  const northPavingGrades=northPavingRows.map(grade);
+  land(northPavingRows,northPavingGrades,z=>-gateWidth(z),gateWidth,m.paving);
+  const northSandRows=adaptiveZ(-132,-89,[],()=>8);
+  const northSandGrades=northSandRows.map(grade);
+  const edgeRows=[...northSandRows.slice(0,-1),...northPavingRows.slice(0,-1),...zRows];
+  const edgeGrades=[...northSandGrades.slice(0,-1),...northPavingGrades.slice(0,-1),...zGrades];
   const contour=z=>gateWidth(T.MathUtils.clamp(z,-89,89));
-  land(range(-132,-89),z=>-contour(z),contour,m.sand);
+  land(northSandRows,northSandGrades,z=>-contour(z),contour,m.sand);
   // Keep boundary vertices welded, even where the stair slope changes.
-  land(edgeRows,()=>-128,z=>-contour(z),m.sand);
-  land(edgeRows,contour,()=>128,m.sand);
+  land(edgeRows,edgeGrades,()=>-128,z=>-contour(z),m.sand);
+  land(edgeRows,edgeGrades,contour,()=>128,m.sand);
   for(let i=0;i<4;i++) {
     const reach=tracks[i];
     const rows=zRows.map((z,k)=>{
       const c=reach[k];
-      return [c.x,z,c.w,grade(z),{side:c.sign,scale:c.width?Math.min(1,c.island/.48):1}];
+      return [c.x,z,c.w,zGrades[k],{side:c.sign,scale:c.width?Math.min(1,c.island/.48):1}];
     });
     const track=[];
     reaches[i].push(lining(shop,m,rows,{track}));
     for(const [first,last] of i===0||i===3 ? [[-54,-26],[36,64]] : [[-54,-26]]) {
-      const zs=range(first,last);
-      const r=zs.map(z=>channel(i,z));
+      const {start,end,zs,ys}=zSlice(first,last);
+      const r=reach.slice(start,end);
       const split=zs.map((z,k)=>{
         const c=r[k];
-        return [c.branch,z,c.width,grade(z),{side:-c.sign,scale:c.width?Math.min(1,c.island/.48):1}];
+        return [c.branch,z,c.width,ys[k],{side:-c.sign,scale:c.width?Math.min(1,c.island/.48):1}];
       });
-      const offset=(first-zRows[0])*samples;
-      const parent=track.slice(offset,offset+zs.length);
+      const parent=track.slice(start,end);
       reaches[i].push(lining(shop,m,split,{parent}));
       const left=(_,k)=>r[k].x+r[k].sign*r[k].w;
       const right=(_,k)=>r[k].branch-r[k].sign*r[k].width;
-      land(zs,i<2?right:left,i<2?left:right,m.paving);
+      land(zs,ys,i<2?right:left,i<2?left:right,m.paving);
     }
     const c=reach[0];
     shop.block(m.gold,c.x,16.332,-80.5,2*c.w+.5,.34,.2);
@@ -511,12 +571,12 @@ export function waterAndLand(group,shop,m,time,light,random,mobile) {
   for (const side of [-1,1]) {
     const inner=side<0?1:2, outer=side<0?0:3;
     const a=side<0?inside(outer):outside(inner), b=side<0?outside(inner):inside(outer);
-    land(zRows,a,b,m.paving);
+    land(zRows,zGrades,a,b,m.paving);
     // Separate runs of sandy planting and paved riverside walks without
     // overlapping horizontal surfaces at their boundaries.
     const strip=(lo,hi,mat)=>{
       const L=(z,k)=>side*lo(z,k), R=(z,k)=>side*hi(z,k);
-      land(zRows,side<0?R:L,side<0?L:R,mat);
+      land(zRows,zGrades,side<0?R:L,side<0?L:R,mat);
     };
     const bank=(z,k)=>abs(outside(outer)(z,k));
     const path=(z,k)=>Math.max(34,bank(z,k)+1.7);
@@ -526,10 +586,9 @@ export function waterAndLand(group,shop,m,time,light,random,mobile) {
     strip(grove,path,m.sand);
     // Directed Kafur channels share the courtyard grade.
     for(const [lo,hi,open] of [[-80.5,-78,false],[-78,-69,true],[-69,113,false]]) {
-      const offset=(lo+80.5)*samples;
-      const zs=range(lo,hi);
-      const run=(a,b)=>land(zs,(z,k)=>side*(side<0?b:a)(z,k+offset),
-        (z,k)=>side*(side<0?a:b)(z,k+offset),m.paving);
+      const {start,zs,ys}=zSlice(lo,hi);
+      const run=(a,b)=>land(zs,ys,(z,k)=>side*(side<0?b:a)(z,k+start),
+        (z,k)=>side*(side<0?a:b)(z,k+start),m.paving);
       if(!open) run(path,edge);
       else {
         run(path,()=>35.27);run(()=>36.73,edge);
@@ -547,10 +606,10 @@ export function waterAndLand(group,shop,m,time,light,random,mobile) {
     strip((z,k)=>cut(z)?center+cut(z):margin(z,k),near,m.sand);
     // A rectangular cross-rill opens in the central terrace.
     for(const [lo,hi] of [[-80.5,rillZ-1.5],[rillZ+1.5,113]]) {
-      const zs=range(lo,hi), off=(lo+80.5)*samples;
+      const {start,zs,ys}=zSlice(lo,hi);
       const l=()=>0;
-      const r=(z,k)=>cut(z)?center-cut(z):margin(z,k+off);
-      land(zs,side<0?(z,k)=>-r(z,k):l,side<0?l:r,m.paving);
+      const r=(z,k)=>cut(z)?center-cut(z):margin(z,k+start);
+      land(zs,ys,side<0?(z,k)=>-r(z,k):l,side<0?l:r,m.paving);
     }
   }
   // Salsabil cross-rill, discharging into the two bubbling spring bowls.
