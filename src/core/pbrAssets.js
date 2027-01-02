@@ -93,8 +93,17 @@ export function resetPbrAssets() {
   entries.clear();
 }
 
+function createPlaceholderSource(file) {
+  // Keep the procedural finish visible during slow or failed texture loads.
+  const pixel = document.createElement('canvas');
+  pixel.width = pixel.height = 1;
+  const context = pixel.getContext('2d');
+  context.fillStyle = /_nor_gl\.(jpg|ktx2)$/i.test(file) ? '#8080ff' : '#ffffff';
+  context.fillRect(0, 0, 1, 1);
+  return new THREE.Source(pixel);
+}
+
 function applyCompressedTexture(target, loaded, file) {
-  target.dispose();
   target.isCompressedTexture = true;
   target.source = loaded.source;
   target.mipmaps = loaded.mipmaps;
@@ -111,7 +120,6 @@ function applyCompressedTexture(target, loaded, file) {
 }
 
 function applyImageSource(target, source, file) {
-  target.dispose();
   target.isCompressedTexture = false;
   target.source = source;
   target.colorSpace = pbrColorSpace(file);
@@ -125,35 +133,44 @@ export function pbrTexture(file, repeat = 1) {
   const key = `${mode}:${file}@${repeat}`;
   if (textures.has(key)) return textures.get(key);
 
-  // Keep the procedural finish visible during slow or failed texture loads.
-  const pixel = document.createElement('canvas');
-  pixel.width = pixel.height = 1;
-  const context = pixel.getContext('2d');
-  context.fillStyle = /_nor_gl\.(jpg|ktx2)$/i.test(file) ? '#8080ff' : '#ffffff';
-  context.fillRect(0, 0, 1, 1);
-  const texture = new THREE.Texture(pixel);
-  texture.name = file;
-  texture.colorSpace = pbrColorSpace(file);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 8;
-  texture.repeat.setScalar(repeat);
-  texture.needsUpdate = true;
-  textures.set(key, texture);
-
   const entryKey = `${mode}:${file}`;
   let entry = entries.get(entryKey);
-  if (!entry) {
+  const isNewEntry = !entry;
+  if (isNewEntry) {
     entry = {
+      source: createPlaceholderSource(file),
       subscribers: new Set(),
       compressed: null,
       imageSource: null
     };
     entries.set(entryKey, entry);
-    entry.subscribers.add(texture);
+  }
 
+  const texture = new THREE.Texture();
+  texture.name = file;
+  texture.colorSpace = pbrColorSpace(file);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  texture.repeat.setScalar(repeat);
+  if (entry.compressed) {
+    applyCompressedTexture(texture, entry.compressed, file);
+  } else if (entry.imageSource) {
+    applyImageSource(texture, entry.imageSource, file);
+  } else {
+    texture.source = entry.source;
+    texture.needsUpdate = true;
+  }
+  textures.set(key, texture);
+  entry.subscribers.add(texture);
+
+  if (isNewEntry) {
     const loadFallback = () => {
       new THREE.ImageLoader().load(PBR_ASSET_ROOT + file, image => {
+        for (const sub of entry.subscribers) {
+          sub.dispose();
+        }
         const sharedSource = new THREE.Source(image);
+        entry.source = sharedSource;
         entry.imageSource = sharedSource;
         for (const sub of entry.subscribers) {
           applyImageSource(sub, sharedSource, file);
@@ -166,7 +183,11 @@ export function pbrTexture(file, repeat = 1) {
       ktx2Loader.load(
         ktx2Path,
         loaded => {
+          for (const sub of entry.subscribers) {
+            sub.dispose();
+          }
           entry.compressed = loaded;
+          entry.source = loaded.source;
           for (const sub of entry.subscribers) {
             applyCompressedTexture(sub, loaded, file);
           }
@@ -179,13 +200,6 @@ export function pbrTexture(file, repeat = 1) {
       );
     } else {
       loadFallback();
-    }
-  } else {
-    entry.subscribers.add(texture);
-    if (entry.compressed) {
-      applyCompressedTexture(texture, entry.compressed, file);
-    } else if (entry.imageSource) {
-      applyImageSource(texture, entry.imageSource, file);
     }
   }
 
