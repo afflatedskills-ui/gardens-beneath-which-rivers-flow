@@ -78,7 +78,11 @@ export const pearlFog = layers({
 // worldPosition altogether, and its stock fog runs after the output transform.
 export function vistaMaterial(material, key, decorate, world = 'vVistaWorld', fog = heightFog, time = {value:0}) {
   material.fog = false;
-  material.customProgramCacheKey = () => key;
+  const existingKey = Object.hasOwn(material, 'customProgramCacheKey') ? material.customProgramCacheKey() : '';
+  const programKey = existingKey && existingKey !== key
+    ? (key ? `${key}/${existingKey}` : existingKey)
+    : (key || existingKey);
+  material.customProgramCacheKey = () => programKey;
   material.onBeforeCompile = (shader,renderer) => {
     shader.uniforms.vistaTime = time;
     const varying = `varying vec3 ${world};\n`;

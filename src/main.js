@@ -4,11 +4,28 @@ import { createFirstPersonControls } from './core/controls.js';
 import { startGlide } from './core/glide.js';
 import { createShortcutManager } from './core/shortcuts.js';
 import { createMotionPreference } from './core/motionPreference.js';
+import { createFocusManager } from './core/focusManager.js';
 import { buildValley, bookmarks } from './scenes/valley.js';
 import { tierAt } from './scenes/valleyPlan.js';
 
 const byId = id => document.getElementById(id);
+const statusAnnouncer = byId('status-announcer');
+let announceFrame = 0;
+function announce(message) {
+  if (!statusAnnouncer) return;
+  if (announceFrame) {
+    cancelAnimationFrame(announceFrame);
+    announceFrame = 0;
+  }
+  statusAnnouncer.textContent = '';
+  announceFrame = requestAnimationFrame(() => {
+    announceFrame = 0;
+    statusAnnouncer.textContent = message;
+  });
+}
 const motionPreference = createMotionPreference();
+const focusManager = createFocusManager();
+const hudToggle = byId('hud-toggle');
 const isMobile = window.matchMedia('(pointer: coarse)').matches ||
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
 document.documentElement.classList.toggle('is-mobile', isMobile);
@@ -154,6 +171,28 @@ function centerLook() {
   controls.resetLook();
 }
 
+function syncHudToggle(hidden) {
+  hudToggle.hidden = false;
+  hudToggle.setAttribute('aria-expanded', String(!hidden));
+  hudToggle.textContent = hidden ? 'Show HUD' : 'Hide HUD';
+}
+
+function toggleHud() {
+  if (!entered) return;
+  const activeBefore = document.activeElement;
+  const ui = byId('interface');
+  ui.inert = ui.classList.toggle('hud-hidden');
+  syncHudToggle(ui.inert);
+  announce(ui.inert ? 'HUD hidden. Press H to show controls.' : 'HUD shown.');
+  if (ui.inert) {
+    focusManager.rememberFocus(ui, activeBefore);
+    focusManager.focusElement(hudToggle);
+  } else {
+    focusManager.restoreFocus(byId('first'));
+  }
+}
+hudToggle.onclick = toggleHud;
+
 byId('look-left').addEventListener('click', () => lookBy(LOOK_YAW_STEP, 0));
 byId('look-right').addEventListener('click', () => lookBy(-LOOK_YAW_STEP, 0));
 byId('look-up').addEventListener('click', () => lookBy(0, LOOK_PITCH_STEP));
@@ -194,8 +233,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.code === 'KeyH') {
     if (isAlt) e.preventDefault();
-    const ui = byId('interface');
-    ui.inert = ui.classList.toggle('hud-hidden');
+    toggleHud();
   }
   const tier = shortcuts.matchesDigit(e);
   if (tier) {
@@ -217,8 +255,12 @@ function animate(stamp) {
       locations[current-1].removeAttribute('aria-current');
       locations[tier-1].setAttribute('aria-current','location');
       current=tier;
+      const gardenName = locations[tier-1].textContent.replace(/^\d+\s*·\s*/, '').trim();
+      announce(`Entered ${gardenName}.`);
     }
-    audio.update(camera.position,world.bankDistance(camera.position),camera.rotation.y);
+    if (audio.isActive() && audio.needsUpdate(camera.position, camera.rotation.y)) {
+      audio.update(camera.position, world.bankDistance(camera.position), camera.rotation.y);
+    }
   }
   world.update(timer.getElapsed());
   engine.updateOptics(timer.getElapsed());
@@ -229,10 +271,17 @@ engine.warmup().then(() => {
   timer.reset();
   requestAnimationFrame(animate);
   byId('enter-btn').disabled = false;
+  announce('Garden ready. Select Enter to begin.');
 });
 byId('enter-btn').onclick = () => {
   entered=true;
   controls.reset();
+  byId('app-title').hidden = false;
+  const ui = byId('interface');
+  ui.hidden = false;
+  byId('audio-controls').hidden = false;
+  syncHudToggle(false);
+  focusManager.focusElement(byId('first'), hudToggle);
   const overlay = byId('overlay');
   overlay.inert = true;
   overlay.classList.add('hidden');
@@ -241,7 +290,5 @@ byId('enter-btn').onclick = () => {
   } else {
     setTimeout(() => overlay.remove(),550);
   }
-  byId('interface').hidden = false;
-  byId('audio-controls').hidden = false;
   audio.onEnter();
 };

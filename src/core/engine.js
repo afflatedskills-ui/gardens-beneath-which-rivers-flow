@@ -28,7 +28,14 @@ export function createEngine(container, isMobile = false) {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  container.appendChild(renderer.domElement);
+  const canvas = renderer.domElement;
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute(
+    'aria-label',
+    'Interactive 3D view of the three-tier garden valley with four flowing rivers. Use the garden navigation bar or keyboard shortcuts to explore.'
+  );
+  canvas.textContent = 'Interactive 3D view of the three-tier garden valley with four flowing rivers.';
+  container.appendChild(canvas);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(59, window.innerWidth / window.innerHeight, 0.12, 900);

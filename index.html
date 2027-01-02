@@ -9,8 +9,10 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><circle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%23071d18%22 stroke=%22%23e6c78a%22 stroke-width=%222%22/><circle cx=%2216%22 cy=%2216%22 r=%224%22 fill=%22%23e6c78a%22/></svg>">
 </head>
 <body>
-  <div id="app"></div>
-  <main id="overlay">
+  <main id="app" tabindex="-1">
+    <h1 id="app-title" class="sr-only" hidden>Gardens Beneath Which Rivers Flow</h1>
+  </main>
+  <div id="overlay" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
     <section>
       <svg class="seal" viewBox="-52 -52 104 104" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">
         <defs><path id="petal" d="M0 0 Q-22-20 0-46 Q22-20 0 0 M0-16 Q-9-26 0-39 Q9-26 0-16"/></defs>
@@ -19,10 +21,11 @@
         <use href="#half"/><use href="#half" transform="rotate(180)"/>
         <circle r="6" fill="#ffe6ab"/><circle r="50" stroke-opacity=".4"/>
       </svg>
-      <h1>Gardens Beneath Which Rivers Flow</h1>
+      <div id="overlay-title"><h1>Gardens Beneath Which Rivers Flow</h1></div>
       <button id="enter-btn" disabled>Enter</button>
     </section>
-  </main>
+  </div>
+  <button id="hud-toggle" type="button" hidden aria-controls="interface" aria-expanded="true" aria-keyshortcuts="H" title="Hide or restore HUD (H)">Hide HUD</button>
   <div id="interface" hidden>
     <nav aria-label="Glide to a garden">
       <button id="first" aria-current="location">1 · Mudhammatan Garden</button>
@@ -30,19 +33,22 @@
       <button id="third">3 · al-Firdaws &amp; Ghuraf</button>
     </nav>
     <div id="mobile-joy" aria-hidden="true"><span></span></div>
-    <div id="look-controls" role="group" aria-label="Camera look controls">
-      <button id="look-up" type="button" aria-label="Look Up" aria-keyshortcuts="R" title="Look Up (R)">&#8593;</button>
-      <button id="look-left" type="button" aria-label="Look Left" aria-keyshortcuts="Q" title="Look Left (Q)">&#8592;</button>
-      <button id="look-center" type="button" aria-label="Center View" aria-keyshortcuts="X" title="Center View (X)">&#9678;</button>
-      <button id="look-right" type="button" aria-label="Look Right" aria-keyshortcuts="E" title="Look Right (E)">&#8594;</button>
-      <button id="look-down" type="button" aria-label="Look Down" aria-keyshortcuts="F" title="Look Down (F)">&#8595;</button>
-    </div>
-    <div id="hud"><span>WASD / Arrows · Walk &nbsp; Shift · Sprint &nbsp; Drag / QERF · Look &nbsp; X · Level &nbsp; <small title="Press H to hide or restore all controls">H · Hide HUD</small></span><button id="lens" aria-keyshortcuts="C" aria-pressed="true" title="Toggle lens (C)">Lens: Bodycam</button><button id="motion" type="button" aria-keyshortcuts="R" aria-pressed="false" title="Toggle reduced motion (R)">Reduced Motion</button><button id="shortcuts" type="button" data-mode="single" aria-label="Keyboard shortcuts: Single keys. Activate to require Alt + key." title="Character shortcuts are on (single keys). Click to require Alt + key, or choose Off as a universal fallback.">Keys: On</button><button id="quality" aria-label="HQ, high quality" aria-pressed="true">HQ</button></div>
+    <aside aria-label="Camera look controls">
+      <div id="look-controls" role="group" aria-label="Camera look controls">
+        <button id="look-up" type="button" aria-label="Look Up" aria-keyshortcuts="R" title="Look Up (R)">&#8593;</button>
+        <button id="look-left" type="button" aria-label="Look Left" aria-keyshortcuts="Q" title="Look Left (Q)">&#8592;</button>
+        <button id="look-center" type="button" aria-label="Center View" aria-keyshortcuts="X" title="Center View (X)">&#9678;</button>
+        <button id="look-right" type="button" aria-label="Look Right" aria-keyshortcuts="E" title="Look Right (E)">&#8594;</button>
+        <button id="look-down" type="button" aria-label="Look Down" aria-keyshortcuts="F" title="Look Down (F)">&#8595;</button>
+      </div>
+    </aside>
+    <aside id="hud" aria-label="Scene controls"><span>WASD / Arrows · Walk &nbsp; Shift · Sprint &nbsp; Drag / QERF · Look &nbsp; X · Level &nbsp; <small title="Press H to hide or restore all controls">H · Hide HUD</small></span><button id="lens" aria-keyshortcuts="C" aria-pressed="true" title="Toggle lens (C)">Lens: Bodycam</button><button id="motion" type="button" aria-keyshortcuts="R" aria-pressed="false" title="Toggle reduced motion (R)">Reduced Motion</button><button id="shortcuts" type="button" data-mode="single" aria-label="Keyboard shortcuts: Single keys. Activate to require Alt + key." title="Character shortcuts are on (single keys). Click to require Alt + key, or choose Off as a universal fallback.">Keys: On</button><button id="quality" aria-label="HQ, high quality" aria-pressed="true">HQ</button></aside>
   </div>
   <div id="audio-controls" role="group" aria-label="Audio controls" hidden>
     <button id="sound" aria-keyshortcuts="M" aria-pressed="false" aria-label="Mute sound">Mute (M)</button>
     <input id="volume" type="range" min="0" max="100" value="100" aria-label="Audio volume">
   </div>
+  <div id="status-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>
