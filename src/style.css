@@ -33,6 +33,10 @@ cite { font-size:11px; letter-spacing:.11em; text-transform:none }
 #enter-btn:hover { background:#fff0cc }
 #interface { transition:opacity .35s ease }
 #interface.hud-hidden { opacity:0; pointer-events:none }
+.sr-only {
+  position:absolute; width:1px; height:1px; padding:0; margin:-1px;
+  overflow:hidden; clip:rect(0, 0, 0, 0); clip-path:inset(50%); white-space:nowrap; border:0;
+}
 nav,#hud,#look-controls,dialog { position:fixed; background:#041d19cf; backdrop-filter:blur(18px); border:1px solid var(--line); border-radius:40px; font:13px system-ui,sans-serif; padding:4px; color:#faf2dc }
 nav,#hud { display:flex; flex-wrap:wrap; align-items:center; max-width:calc(100vw - 32px) }
 nav { top:16px; right:16px }
