@@ -24,24 +24,32 @@ const woodGrain=/* glsl */`
   }
 `;
 
+const _center=new V(), _radial=new V(), _point=new V(), _across=new V(), _axis=new V();
+const _color=new T.Color();
+
 // Transport a circular frame along the spine. Include the collar slope in
 // the normals and keep the duplicated UV seam smooth.
 function tapered(spine,steps,sides,radius,root=false) {
   const g=new T.TubeGeometry(spine,steps,1,sides);
   const {position,normal}=g.attributes;
   const length=spine.getLength();
+  const tangents=g.tangents;
   for(let i=0;i<=steps;i++){
-    const t=i/steps, center=spine.getPointAt(t);
+    const t=i/steps;
+    spine.getPointAt(t,_center);
+    const r=radius(t);
     const lo=Math.max(0,t-.001), hi=Math.min(1,t+.001);
     const slope=(radius(hi)-radius(lo))/((hi-lo)*length);
+    const fluteAmp=root ? .057*Math.exp(-9*t) : 0;
+    const tangent=tangents[i];
     for(let j=0;j<=sides;j++){
-      const k=i*(sides+1)+j, a=j*2*PI/sides;
-      const radial=new V().fromBufferAttribute(normal,k);
-      const flute=root ? .057*cos(5*a+.7)*Math.exp(-9*t) : 0;
-      const p=center.clone().addScaledVector(radial,radius(t)*(1+flute));
-      position.setXYZ(k,p.x,p.y,p.z);
-      radial.addScaledVector(g.tangents[i],-slope).normalize();
-      normal.setXYZ(k,radial.x,radial.y,radial.z);
+      const k=i*(sides+1)+j;
+      _radial.fromBufferAttribute(normal,k);
+      const flute=root ? fluteAmp*cos(5*j*2*PI/sides+.7) : 0;
+      _point.copy(_center).addScaledVector(_radial,r*(1+flute));
+      position.setXYZ(k,_point.x,_point.y,_point.z);
+      _radial.addScaledVector(tangent,-slope).normalize();
+      normal.setXYZ(k,_radial.x,_radial.y,_radial.z);
     }
   }
   return g;
@@ -65,7 +73,7 @@ function treeGeometry(kind,far) {
     if(!far && path.length>2){
       const spine=new T.CatmullRomCurve3(path);
       const radius=new T.CatmullRomCurve3(radii.map((r,i)=>new V(i,r,0)));
-      const g=tapered(spine,arm?18:28,arm?14:24,t=>{
+      const g=tapered(spine,arm?8:12,arm?6:10,t=>{
         const r=radius.getPoint(spine.getUtoTmapping(t)).y;
         if(arm) return r;
         const collar=needle?0:.026*Math.exp(-(((t-.456)/.104)**2));
@@ -103,7 +111,7 @@ function treeGeometry(kind,far) {
   // unfolds across its crown. The bends are baked into each prototype.
   function cluster(center,w,h,angle,light) {
     const bed=kind===SHRUB;
-    const steps=far?1:bed?3:4;
+    const steps=far?1:bed?2:4;
     const rows=far?2:steps;
     for(let i=0;i<5;i++) {
       const phase=angle*3.7+i*2.4, top=i===4;
@@ -144,7 +152,6 @@ function treeGeometry(kind,far) {
       const a=2*PI*i/leaders+.13*sin(4*i);
       const r=.37+.072*sin(2.4*i);
       const bud=new V(r*cos(a),.47-.85*r+.04*cos(3*i),r*sin(a));
-      if(!far)bough([new V(0,-.08,0),bud],[.029,.009],5);
       const size=.42+.053*cos(2.6*i);
       cluster(bud,size,size*.92,a,.73+.085*cos(4*i));
     }
@@ -172,7 +179,7 @@ function treeGeometry(kind,far) {
         // A shorter, oblique lateral grows out of each main plume.
         // It carries the feathery contour around a grazing view.
         for(let fork=0;fork<(far?1:2);fork++) {
-          const cols=far||fork?2:3, rows=far||fork?2:4;
+          const cols=far?2:fork?1:2, rows=far||fork?2:3;
           const turn=k%2?1:-1;
           for(let b=0;b<=rows;b++)for(let c=0;c<=cols;c++) {
             const u=2*c/cols-1,v=b/rows, h=fork ? .31+.58*v : v;
@@ -420,17 +427,16 @@ export function groves(group,time,random,palette) {
 // Slim the stem end and let the Talh curve away from the rachis. Transform
 // the sphere normals analytically so the longitude seam and poles stay smooth.
 function fruitProfile(radius,taper,bend=0) {
-  const g=radius<.08 ? new T.SphereGeometry(radius,12,10) : new T.SphereGeometry(radius,16,12);
+  const g=radius<.08 ? new T.SphereGeometry(radius,8,6) : new T.SphereGeometry(radius,10,8);
   const {position:p,normal:n}=g.attributes;
-  const normal=new V();
   for(let i=0;i<p.count;i++) {
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i),t=y/radius;
     const scale=1-taper*t;
     p.setXYZ(i,x*scale+radius*bend*(1-t*t),y,z*scale);
-    normal.fromBufferAttribute(n,i);
-    normal.y=t*scale+taper*(1-t*t)+2*bend*t*normal.x;
-    normal.normalize();
-    n.setXYZ(i,normal.x,normal.y,normal.z);
+    _radial.fromBufferAttribute(n,i);
+    _radial.y=t*scale+taper*(1-t*t)+2*bend*t*_radial.x;
+    _radial.normalize();
+    n.setXYZ(i,_radial.x,_radial.y,_radial.z);
   }
   return g;
 }
@@ -459,13 +465,16 @@ function branchBuilder(wood) {
   return function branch(add,path,r,end,n=8) {
     const spine=new T.CatmullRomCurve3(path);
     const root=r>.1;
-    const sides=root?28:r>.05?16:6;
-    const steps=root?28:r>.05?16:n;
+    const sides=root?16:r>.06?8:5;
+    const steps=root?16:r>.06?Math.min(n,10):n;
+    spine.arcLengthDivisions=Math.max(24,steps*4);
     add(wood,tapered(spine,steps,sides,t=>T.MathUtils.lerp(r,end,t)
       +r*(root?.52:.34)*Math.exp(-11*t),root));
     return spine;
   };
 }
+
+const BLADE_STEPS=4, BLADE_VERTS=(BLADE_STEPS+1)*3, BLADE_IDX=BLADE_STEPS*2*6;
 
 // A tapered woody spray and a folded blade share the same endpoints with
 // their fruit. The extra orchard trees stand in the beds, off the promenade.
@@ -484,31 +493,101 @@ function ladenBoughs(shop,m,nav,wood,grade) {
   };
   m.shade(skin,'Pomegranate and date skins');
   function paint(g,tint,falloff=0) {
-    const {position,uv}=g.attributes;
-    const rgb=new T.Color(tint), data=new Float32Array(position.count*3);
-    for(let i=0;i<position.count;i++){
-      const k=1-falloff*uv.getY(i);
-      data.set([rgb.r*k,rgb.g*k,rgb.b*k],3*i);
+    const {position,uv}=g.attributes, n=position.count;
+    _color.set(tint);
+    const r=_color.r, gr=_color.g, b=_color.b;
+    const data=new Float32Array(n*3);
+    if(falloff){
+      for(let i=0,o=0;i<n;i++,o+=3){
+        const k=1-falloff*uv.getY(i);
+        data[o]=r*k; data[o+1]=gr*k; data[o+2]=b*k;
+      }
+    }else{
+      for(let i=0,o=0;i<n;i++,o+=3){
+        data[o]=r; data[o+1]=gr; data[o+2]=b;
+      }
     }
     g.setAttribute('color',new T.BufferAttribute(data,3));
     return g;
   }
   const branch=branchBuilder(wood);
-  function blade(add,at,dir,w,droop,tint,twist=0) {
-    const across=new V().crossVectors(up,dir).normalize();
-    across.applyAxisAngle(dir.clone().normalize(),twist);
-    const rows=[];
-    for(let j=0;j<=6;j++){
-      const t=j/6, width=w*sin(PI*t)**.79;
-      rows.push([-1,0,1].map(u=>{
-        const v=at.clone().addScaledVector(dir,t).addScaledVector(across,u*width);
-        return [v.x,v.y-.29*Math.abs(u)*width-droop*t*t+.35*w*sin(PI*t),v.z,u,t];
-      }));
+  function bladeBatch(count) {
+    const pos=new Float32Array(count*BLADE_VERTS*3);
+    const uv=new Float32Array(count*BLADE_VERTS*2);
+    const col=new Float32Array(count*BLADE_VERTS*3);
+    const idx=new Uint16Array(count*BLADE_IDX);
+    let vertBase=0, idxOff=0;
+    function push(at,dir,w,droop,tint,twist=0) {
+      _across.crossVectors(up,dir).normalize();
+      _axis.copy(dir).normalize();
+      _across.applyAxisAngle(_axis,twist);
+      _color.set(tint);
+      const r=_color.r, gr=_color.g, b=_color.b;
+      const ax=at.x, ay=at.y, az=at.z;
+      const dx=dir.x, dy=dir.y, dz=dir.z;
+      const cx=_across.x, cy=_across.y, cz=_across.z;
+      let o=vertBase*3, uo=vertBase*2;
+      for(let j=0;j<=BLADE_STEPS;j++){
+        const t=j/BLADE_STEPS, s=sin(PI*t), width=w*s**.79;
+        const bx=ax+dx*t, by=ay+dy*t-droop*t*t+.35*w*s, bz=az+dz*t;
+        const fold=.29*width;
+        pos[o]=bx-cx*width; pos[o+1]=by-cy*width-fold; pos[o+2]=bz-cz*width;
+        col[o]=r; col[o+1]=gr; col[o+2]=b; o+=3;
+        uv[uo++]=-1; uv[uo++]=t;
+        pos[o]=bx; pos[o+1]=by; pos[o+2]=bz;
+        col[o]=r; col[o+1]=gr; col[o+2]=b; o+=3;
+        uv[uo++]=0; uv[uo++]=t;
+        pos[o]=bx+cx*width; pos[o+1]=by+cy*width-fold; pos[o+2]=bz+cz*width;
+        col[o]=r; col[o+1]=gr; col[o+2]=b; o+=3;
+        uv[uo++]=1; uv[uo++]=t;
+      }
+      for(let j=1;j<=BLADE_STEPS;j++){
+        for(let i=1;i<3;i++){
+          const k=vertBase+j*3+i;
+          idx[idxOff++]=k-4; idx[idxOff++]=k-1; idx[idxOff++]=k-3;
+          idx[idxOff++]=k-1; idx[idxOff++]=k;   idx[idxOff++]=k-3;
+        }
+      }
+      vertBase+=BLADE_VERTS;
     }
-    add(leaf,paint(ribbon(rows),tint));
+    function build() {
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.BufferAttribute(pos,3));
+      g.setAttribute('uv',new T.BufferAttribute(uv,2));
+      g.setAttribute('color',new T.BufferAttribute(col,3));
+      g.setIndex(new T.BufferAttribute(idx,1));
+      g.computeVertexNormals();
+      return g;
+    }
+    return {push,build};
   }
   const pomegranates=shop.prototype(add=>{
     const trunk=branch(add,[new V(0,-.23,0),new V(.02,1.25,.04),new V(.08,2.55,.05),new V(.05,4.64,.07)],.212,.069,12);
+    const leaves=bladeBatch(10*(9*10+4*2));
+    // Shared unit pomegranate fruit and 6-sepal crown templates.
+    const baseFruit=new T.SphereGeometry(1,12,8).scale(1,1.04,1);
+    const fpos=baseFruit.attributes.position;
+    for(let i=0;i<fpos.count;i++){
+      const x=fpos.getX(i),z=fpos.getZ(i),y=fpos.getY(i),lobe=1+.031*cos(6*Math.atan2(x,z));
+      fpos.setXYZ(i,x*lobe,y*(1-.096*y**4),z*lobe);
+    }
+    baseFruit.computeVertexNormals();
+    const fn=baseFruit.attributes.normal;
+    for(let row=0;row<=8;row++){
+      const a=row*13, b=a+12;
+      _radial.fromBufferAttribute(fn,a).add(_point.fromBufferAttribute(fn,b)).normalize();
+      fn.setXYZ(a,_radial.x,_radial.y,_radial.z);
+      fn.setXYZ(b,_radial.x,_radial.y,_radial.z);
+    }
+    const rubyFruit=paint(baseFruit.clone(),0xe72039,.32);
+    const goldFruit=paint(baseFruit,0xffb316,.32);
+    // Six pointed sepals flare around the recessed blossom end.
+    const baseCrown=lathe([[.38,-1.17],[.17,-.99],[.21,-.84]],12);
+    const cp=baseCrown.attributes.position;
+    for(let i=0;i<cp.count;i+=6)cp.setY(i,-1.39);
+    baseCrown.computeVertexNormals();
+    const rubyCrown=paint(baseCrown.clone(),0x9e1930);
+    const goldCrown=paint(baseCrown,0xc06312);
     // Low boughs along the path. Each cluster hangs from a forked stalk.
     for(let j=0;j<10;j++){
       const a=j===0?.018:j===1?-.59:j*2.4;
@@ -516,16 +595,16 @@ function ladenBoughs(shop,m,nav,wood,grade) {
       const base=trunk.getPointAt(.36+j*.046);
       const tip=new V(reach*cos(a),3.57+.166*j,reach*sin(a));
       const arm=branch(add,[base,new V(.44*tip.x,tip.y-.14,.43*tip.z),
-        new V(.71*tip.x,tip.y+.24,.76*tip.z),tip],.087,.024,11);
+        new V(.71*tip.x,tip.y+.24,.76*tip.z),tip],.087,.024,10);
       for(let k=0;k<9;k++) {
         const t=.24+.092*k,angle=a+(k%2?1:-1)*(.54+.33*cos(k*3.2));
         const origin=arm.getPoint(t);
         const dir=new V(.76*cos(angle),.58+.31*sin(6.9*k+j),.76*sin(angle));
         const twig=branch(add,[origin,origin.clone().addScaledVector(dir,.54).add(new V(0,.17,0)),
-          origin.clone().add(dir)],.029,.007,4);
+          origin.clone().add(dir)],.029,.007,3);
         for(let i=0;i<10;i++) {
           const b=angle+(i%2?1:-1)*(.57+.88*sin(i*7.48)), r=.32+.108*sin(i+j+5*k);
-          blade(add,twig.getPoint(.1*i),new V(r*cos(b),.21+.24*cos(i*6.95+j),r*sin(b)),r*.34,
+          leaves.push(twig.getPoint(.1*i),new V(r*cos(b),.21+.24*cos(i*6.95+j),r*sin(b)),r*.34,
             .236+.13*sin(2*i),[0x032e1d,0x0a4829,0x032c19,0x185527][(k+i)%4],.89*sin(i*4+j));
         }
       }
@@ -534,33 +613,39 @@ function ladenBoughs(shop,m,nav,wood,grade) {
         const r=.139+.025*cos(k*5+j);
         const center=tip.clone().add(new V(d*cos(a),-.716+.108*k+.043*sin(j*4+k),d*sin(a)));
         const neck=center.clone().add(new V(0,r*.91,0));
-        const stem=branch(add,[tip,tip.clone().lerp(neck,.65).add(new V(.064,.066,.028)),neck],.015,.008,5);
-        for(const sign of [-1,1])blade(add,stem.getPoint(.54),
+        const stem=branch(add,[tip,tip.clone().lerp(neck,.65).add(new V(.064,.066,.028)),neck],.015,.008,3);
+        for(const sign of [-1,1])leaves.push(stem.getPoint(.54),
           new V(.29*cos(a+sign),.17,.29*sin(a+sign)),.091,.26,0x22864b,sign*.56);
         const ruby=(j+k)%3!==1;
-        const fruit=new T.SphereGeometry(r,24,12).scale(1,1.04,1);
-        const pos=fruit.attributes.position;
-        for(let i=0;i<pos.count;i++) {
-          const x=pos.getX(i),z=pos.getZ(i), y=pos.getY(i), lobe=1+.031*cos(6*Math.atan2(x,z));
-          pos.setXYZ(i,x*lobe,y*(1-.096*(y/r)**4),z*lobe);
-        }
-        fruit.computeVertexNormals();
-        add(skin,paint(fruit,ruby?0xe72039:0xffb316,.32),...center.toArray());
-        // Six pointed sepals flare around the recessed blossom end.
-        const crown=lathe([[.38*r,-1.17*r],[.17*r,-.99*r],[.21*r,-.84*r]],12);
-        const cp=crown.attributes.position;
-        for(let i=0;i<cp.count;i+=6)cp.setY(i,-1.39*r);
-        crown.computeVertexNormals();
-        add(skin,paint(crown,ruby?0x9e1930:0xc06312),...center.toArray());
+        add(skin,(ruby?rubyFruit:goldFruit).clone().scale(r,r,r),center.x,center.y,center.z);
+        add(skin,(ruby?rubyCrown:goldCrown).clone().scale(r,r,r),center.x,center.y,center.z);
       }
     }
+    add(leaf,leaves.build());
   });
 
   const dates=shop.prototype(add=>{
     const crown=new V(.41,4.19,0);
     const date=fruitProfile(.055,.15).scale(1,1.59,1);
+    const datePos=date.attributes.position.array, dateNorm=date.attributes.normal.array;
+    const dateUV=date.attributes.uv.array, dateIdx=date.index.array;
+    const dv=date.attributes.position.count, di=dateIdx.length, totalDates=5*14*7;
+    const dColors=[0xffaf18,0xe37512,0xcc4820,0xffc02b].map(hex=>{
+      _color.set(hex);
+      const arr=new Float32Array(dv*3);
+      for(let i=0,o=0;i<dv;i++,o+=3){
+        const k=1-.29*dateUV[i*2+1];
+        arr[o]=_color.r*k; arr[o+1]=_color.g*k; arr[o+2]=_color.b*k;
+      }
+      return arr;
+    });
+    const allPos=new Float32Array(totalDates*dv*3), allNorm=new Float32Array(totalDates*dv*3);
+    const allUV=new Float32Array(totalDates*dv*2), allCol=new Float32Array(totalDates*dv*3);
+    const allIdx=new Uint16Array(totalDates*di);
+    let dVertBase=0, dIdxOff=0;
+    const leaves=bladeBatch(16*24*2);
     const trunk=new T.CatmullRomCurve3([new V(0,-.23,0),new V(-.075,1.2,.12),new V(.16,2.86,.05),crown]);
-    add(wood,tapered(trunk,42,20,t=>{
+    add(wood,tapered(trunk,28,14,t=>{
       const flare=.084*Math.exp(-11*t)+.072*T.MathUtils.smoothstep(t,.84,1);
       return (.244-.098*t+flare)*(1+.068*Math.pow(sin(t*88),2));
     },true));
@@ -572,31 +657,52 @@ function ladenBoughs(shop,m,nav,wood,grade) {
         .addScaledVector(up,t*(1.81+1.8*lift)-t*t*(2.55-1.66*lift));
       // Overlapping fibrous leaf bases follow the taper into each rib.
       const foot=trunk.getPointAt(.86+.055*lift).addScaledVector(out,.174);
-      branch(add,[foot,crown.clone().addScaledVector(out,.21),frond(.14)],.052,.034,6);
-      branch(add,[frond(0),frond(.33),frond(.67),frond(1)],.042,.008,10);
+      branch(add,[foot,crown.clone().addScaledVector(out,.21),frond(.14)],.052,.034,4);
+      branch(add,[frond(0),frond(.33),frond(.67),frond(1)],.042,.008,7);
       for(let i=0;i<24;i++)for(const s of [-1,1]) {
         const t=.114+.036*i+(s===1?.016:0);
         const len=.84-.58*t*t;
         const dir=out.clone().multiplyScalar(len*(.48+t*.61)).addScaledVector(cross,s*len*.78);
         dir.y=.28+.19*cos(i*.61+j);
-        blade(add,frond(t),dir,.068,len*(.81+.25*sin(i*3+j)),[0x083b26,0x215727,0x0b502e,0x365c21][(j+i)%4],.33*s);
+        leaves.push(frond(t),dir,.068,len*(.81+.25*sin(i*3+j)),[0x083b26,0x215727,0x0b502e,0x365c21][(j+i)%4],.33*s);
       }
     }
+    add(leaf,leaves.build());
     for(let j=0;j<5;j++) {
       const a=j*1.27, r=j===0?1.78:1.09;
       const neck=crown.clone().add(new V(r*cos(a),-.84+.17*sin(j*7),r*sin(a)));
-      branch(add,[crown,crown.clone().lerp(neck,.64).add(new V(0,.49,0)),neck],.052,.021);
+      branch(add,[crown,crown.clone().lerp(neck,.64).add(new V(0,.49,0)),neck],.052,.021,6);
       for(let k=0;k<14;k++){
         const angle=k*2.4, radius=.092+.203*(k/14)**.66;
         const end=neck.clone().add(new V(radius*cos(angle),-.86+.2*sin(k*4+j),radius*sin(angle)));
-        const strand=branch(add,[neck,neck.clone().lerp(end,.45).add(new V(.04*cos(angle),0,.04*sin(angle))),end],.009,.005,4);
+        const strand=branch(add,[neck,neck.clone().lerp(end,.45).add(new V(.04*cos(angle),0,.04*sin(angle))),end],.009,.005,3);
         for(let i=0;i<7;i++) {
-          const p=strand.getPoint(.19+i*.135);
-          const fruit=date.clone().rotateZ(.27*sin(k+i));
-          add(skin,paint(fruit,[0xffaf18,0xe37512,0xcc4820,0xffc02b][(j+k+Math.floor(i/3))%4],.29),...p.toArray());
+          strand.getPoint(.19+i*.135,_point);
+          const px=_point.x, py=_point.y, pz=_point.z;
+          const rz=.27*sin(k+i), cz=cos(rz), sz=sin(rz);
+          const colSrc=dColors[(j+k+Math.floor(i/3))%4];
+          const vo=dVertBase*3;
+          for(let v=0;v<dv*3;v+=3){
+            const x=datePos[v], y=datePos[v+1], z=datePos[v+2];
+            allPos[vo+v]=x*cz-y*sz+px; allPos[vo+v+1]=x*sz+y*cz+py; allPos[vo+v+2]=z+pz;
+            const nx=dateNorm[v], ny=dateNorm[v+1], nz=dateNorm[v+2];
+            allNorm[vo+v]=nx*cz-ny*sz; allNorm[vo+v+1]=nx*sz+ny*cz; allNorm[vo+v+2]=nz;
+          }
+          allUV.set(dateUV,dVertBase*2);
+          allCol.set(colSrc,vo);
+          for(let idx=0;idx<di;idx++) allIdx[dIdxOff+idx]=dateIdx[idx]+dVertBase;
+          dVertBase+=dv;
+          dIdxOff+=di;
         }
       }
     }
+    const datesGeo=new T.BufferGeometry();
+    datesGeo.setAttribute('position',new T.BufferAttribute(allPos,3));
+    datesGeo.setAttribute('normal',new T.BufferAttribute(allNorm,3));
+    datesGeo.setAttribute('uv',new T.BufferAttribute(allUV,2));
+    datesGeo.setAttribute('color',new T.BufferAttribute(allCol,3));
+    datesGeo.setIndex(new T.BufferAttribute(allIdx,1));
+    add(skin,datesGeo);
   });
   for(const [x,z,palm,yaw,scale] of [
     [-5.97,61.2,0,0,1],[5.89,60.34,1,PI,1.03],[-6.1,51.93,1,.4,1],
@@ -639,7 +745,7 @@ export function fruitGrove(shop,m,nav,random,grade) {
       new V(-.035,1.93,.04),new V(0,2.97,0)],.245,.136);
     for(let i=0;i<23;i++){
       const a=i*2.39996, r=1.54+random()*.96, b=i/23;
-      const blade=new T.PlaneGeometry(1,1,4,28);
+      const blade=new T.PlaneGeometry(1,1,4,12);
       const {position,uv}=blade.attributes;
       for(let j=0;j<position.count;j++) {
         const u=uv.getX(j)*2-1,t=uv.getY(j);
@@ -663,22 +769,26 @@ export function fruitGrove(shop,m,nav,random,grade) {
     };
     m.shade(ripe,'Talh • stacked hands');
     function tint(g,colorAt){
-      const {uv}=g.attributes, colors=[];
-      for(let i=0;i<uv.count;i++) colors.push(...colorAt(uv.getX(i)).toArray());
-      g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+      const {uv}=g.attributes, n=uv.count;
+      const data=new Float32Array(n*3);
+      for(let i=0,o=0;i<n;i++,o+=3){
+        colorAt(uv.getX(i),_color);
+        data[o]=_color.r; data[o+1]=_color.g; data[o+2]=_color.b;
+      }
+      g.setAttribute('color',new T.BufferAttribute(data,3));
       return g;
     }
     const stem=new T.CatmullRomCurve3([new V(0,2.57,0),new V(.28,2.68,0),
       new V(.63,2.61,0),new V(.78,2.39,0),new V(.8,1.73,0)]);
     const green=new T.Color(0x82923c), ochre=new T.Color(0xc6942c);
-    add(ripe,tint(tapered(stem,36,16,t=>.048-.029*t),
-      t=>green.clone().lerp(ochre,t)));
+    add(ripe,tint(tapered(stem,16,8,t=>.048-.029*t),
+      (t,c)=>c.copy(green).lerp(ochre,t)));
     const curve=new T.CatmullRomCurve3([new V(),new V(.084,-.048,0),
       new V(.174,-.032,.01),new V(.243,.048,.013),new V(.271,.143,0)]);
-    const finger=tapered(curve,20,12,t=>.043*(.31+.69*sin(PI*t)**.55)
+    const finger=tapered(curve,10,6,t=>.043*(.31+.69*sin(PI*t)**.55)
       *(1-T.MathUtils.smoothstep(t,.93,1)));
     const amber=new T.Color(0xe39a1c), gold=new T.Color(0xf4c430);
-    tint(finger,t=>amber.clone().lerp(gold,.23+.72*t).lerp(green,T.MathUtils.smoothstep(t,.87,1)));
+    tint(finger,(t,c)=>c.copy(amber).lerp(gold,.23+.72*t).lerp(green,T.MathUtils.smoothstep(t,.87,1)));
     for(let i=0;i<4;i++) for(let j=0;j<9;j++){
       const a=j*2*PI/9+.36*i+.052*sin(17*j+i);
       const scale=.83+.055*i+.068*sin(7*j+i);
@@ -689,15 +799,17 @@ export function fruitGrove(shop,m,nav,random,grade) {
     const branch=branchBuilder(wood);
     branch(add,[new V(0,-.26,0),new V(.04,.96,-.04),new V(0,1.75,0),new V(0,2.15,0)],.254,.098);
     const drupe=fruitProfile(.089,.115);
+    const stalk=new T.CylinderGeometry(.009,.006,.124,4,1,true);
     // A recurved midrib with the margins folded down on either side.
     const rows=[];
-    for(let k=0;k<=10;k++){
-      const t=k/10, w=.174*sin(PI*t)**.78;
+    for(let k=0;k<=4;k++){
+      const t=k/4, w=.174*sin(PI*t)**.78;
       rows.push([-1,0,1].map(u=>[.7*t,.16*sin(PI*t)-.37*w*Math.abs(u)-.11*t*t,
         w*u+.05*sin(PI*t),u,t]));
     }
     const blade=ribbon(rows);
     const up=new V(0,1,0);
+    const quat=new T.Quaternion();
     for(let i=0;i<12;i++){
       const a=i*2.39996;
       const center=new V(1.46*cos(a),2.27+.146*i,1.46*sin(a));
@@ -708,13 +820,13 @@ export function fruitGrove(shop,m,nav,random,grade) {
         // The petiole and fruit stalk share the live tip of this twig.
         const delta=new V(r*sin(f),.57*random(),r*cos(f));
         const p=center.clone().add(delta);
-        const twig=new T.CylinderGeometry(.005,.013,delta.length(),5,1,true);
-        twig.applyQuaternion(new T.Quaternion().setFromUnitVectors(up,delta.normalize()));
-        add(wood,twig,...center.clone().lerp(p,.5).toArray());
+        const twig=new T.CylinderGeometry(.005,.013,delta.length(),4,1,true);
+        twig.applyQuaternion(quat.setFromUnitVectors(up,delta.normalize()));
+        add(wood,twig,(center.x+p.x)*.5,(center.y+p.y)*.5,(center.z+p.z)*.5);
         const sprig=blade.clone().rotateX(.7*sin(j)).rotateZ(.52*sin(f+2*i)).rotateY(f-PI*.5);
         add(j%4===0?lime:leaf,sprig,p.x,p.y,p.z);
         if(j%7===0) {
-          add(wood,new T.CylinderGeometry(.009,.006,.124,5),p.x,p.y-.06,p.z);
+          add(wood,stalk.clone(),p.x,p.y-.06,p.z);
           add(fruit,drupe.clone(),p.x,p.y-.19,p.z);
         }
       }
