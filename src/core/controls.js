@@ -1,12 +1,18 @@
 import * as THREE from 'three';
+import { MOVEMENT_CODES } from './shortcuts.js';
 
 const MIN_PITCH = -1.15;
 const MAX_PITCH = 1.25;
 const DEFAULT_PITCH = 0.12;
 const LOOK_YAW_SPEED = 1.5;
 const LOOK_PITCH_SPEED = 1.15;
+const LOOK_CODES = new Set(['KeyQ', 'KeyE', 'KeyR', 'KeyF']);
 
-export function createFirstPersonControls(camera, domElement, constrain, motionPreference = null) {
+export function createFirstPersonControls(camera, domElement, constrain, motionPreference = null, shortcuts = null) {
+  if (motionPreference && typeof motionPreference.isReduced !== 'function' && typeof motionPreference.matchesMovement === 'function') {
+    shortcuts = motionPreference;
+    motionPreference = null;
+  }
   const state = {
     yaw: 0,
     pitch: DEFAULT_PITCH, // slight upward sightline toward the monumental trunk & canopy
@@ -46,11 +52,28 @@ export function createFirstPersonControls(camera, domElement, constrain, motionP
     }
   });
 
+  function clearCharacterKeys() {
+    for (const code of MOVEMENT_CODES) state.keys.delete(code);
+    for (const code of LOOK_CODES) state.keys.delete(code);
+  }
+
   window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const isCharKey = (shortcuts && shortcuts.isMovementCode(e.code)) || LOOK_CODES.has(e.code);
+    if (shortcuts && isCharKey) {
+      if (!shortcuts.matchesModifier(e)) return;
+      if (shortcuts.getMode() === 'alt' && e.preventDefault) e.preventDefault();
+    } else if (e.ctrlKey || e.altKey || e.metaKey) {
+      return;
+    }
     state.keys.add(e.code);
   });
-  window.addEventListener('keyup', (e) => state.keys.delete(e.code));
+  window.addEventListener('keyup', (e) => {
+    state.keys.delete(e.code);
+    if (shortcuts && shortcuts.getMode() === 'alt' && (e.code === 'AltLeft' || e.code === 'AltRight')) {
+      clearCharacterKeys();
+    }
+  });
+  if (shortcuts) shortcuts.onChange(clearCharacterKeys);
 
   domElement.addEventListener('mousedown', (e) => {
     state.dragging = true;
@@ -170,18 +193,19 @@ export function createFirstPersonControls(camera, domElement, constrain, motionP
     update(dt, getGroundY) {
       if (dt <= 0) return;
       elapsed += dt;
-      const yawInput = (state.keys.has('KeyQ') ? 1 : 0) - (state.keys.has('KeyE') ? 1 : 0);
-      const pitchInput = (state.keys.has('KeyR') ? 1 : 0) - (state.keys.has('KeyF') ? 1 : 0);
+      const allowCharKeys = !shortcuts || shortcuts.isCharacterKeyActive();
+      const yawInput = allowCharKeys ? ((state.keys.has('KeyQ') ? 1 : 0) - (state.keys.has('KeyE') ? 1 : 0)) : 0;
+      const pitchInput = allowCharKeys ? ((state.keys.has('KeyR') ? 1 : 0) - (state.keys.has('KeyF') ? 1 : 0)) : 0;
       if (yawInput) state.yaw += yawInput * LOOK_YAW_SPEED * dt;
       if (pitchInput) state.pitch = THREE.MathUtils.clamp(state.pitch + pitchInput * LOOK_PITCH_SPEED * dt, MIN_PITCH, MAX_PITCH);
       const { x, z } = body;
       move.set(0, 0, 0);
       forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
       right.set(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
-      if (state.keys.has('KeyW') || state.keys.has('ArrowUp')) move.add(forward);
-      if (state.keys.has('KeyS') || state.keys.has('ArrowDown')) move.sub(forward);
-      if (state.keys.has('KeyD') || state.keys.has('ArrowRight')) move.add(right);
-      if (state.keys.has('KeyA') || state.keys.has('ArrowLeft')) move.sub(right);
+      if ((allowCharKeys && state.keys.has('KeyW')) || state.keys.has('ArrowUp')) move.add(forward);
+      if ((allowCharKeys && state.keys.has('KeyS')) || state.keys.has('ArrowDown')) move.sub(forward);
+      if ((allowCharKeys && state.keys.has('KeyD')) || state.keys.has('ArrowRight')) move.add(right);
+      if ((allowCharKeys && state.keys.has('KeyA')) || state.keys.has('ArrowLeft')) move.sub(right);
       if (move.lengthSq() > 0) {
         move.normalize();
       }

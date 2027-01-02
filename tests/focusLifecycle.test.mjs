@@ -164,5 +164,5 @@ test('src/main.js transfers focus to #first before removing #overlay and wires K
   assert.ok(focusIdx < inertIdx, 'focus must move to #first before overlay.inert = true');
   assert.ok(focusIdx < removeIdx, 'focus must move to #first before overlay.remove()');
   assert.match(main, /hudToggle\.onclick = toggleHud/);
-  assert.match(main, /if \(e\.code === 'KeyH'\) toggleHud\(\)/);
+  assert.match(main, /if \(e\.code === 'KeyH'\)\s*(?:\{\s*(?:if \(isAlt\) e\.preventDefault\(\);\s*)?)?toggleHud\(\)/);
 });
