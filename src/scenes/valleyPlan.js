@@ -48,7 +48,7 @@ export function grade(z) {
 
 // Half plan mirrored about the central stair. Flat reaches beneath bridges
 // leave both abutments square with the current.
-const sections = [
+export const sections = [
   // z, inner centre, outer centre, inner & outer half widths
   [-89,7,18,1.75,2.0],[-80,7,18,2.53,2.8],[-76,7,18,2.53,2.8],
   [-72,7,18,1.63,1.94],[-65,7,18,1.63,1.94],

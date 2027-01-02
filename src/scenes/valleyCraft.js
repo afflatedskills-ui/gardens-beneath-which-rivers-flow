@@ -17,16 +17,29 @@ export function tube(points,r,n=16,sides=6) {
 // All profiles follow the same convention. Adjacent ribbons can share their
 // coordinates exactly while retaining different normals across a bevel.
 export function ribbon(rows) {
-  const pos=[],uv=[],index=[], n=rows[0].length;
-  for(const row of rows) for(let i=0;i<n;i++) {
-    const [x,y,z,u=x,v=z]=row[i], k=pos.length/3;
-    pos.push(x,y,z); uv.push(u,v);
-    if(k>=n && i) index.push(k-n-1,k-1,k-n,k-1,k,k-n);
+  const m=rows.length, n=rows[0].length, verts=m*n;
+  const pos=new Float32Array(verts*3), uv=new Float32Array(verts*2);
+  const index=verts>65535
+    ? new Uint32Array((m-1)*(n-1)*6)
+    : new Uint16Array((m-1)*(n-1)*6);
+  let p=0, t=0, q=0;
+  for(let r=0;r<m;r++) {
+    const row=rows[r];
+    for(let i=0;i<n;i++) {
+      const pt=row[i], x=pt[0], y=pt[1], z=pt[2];
+      pos[p++]=x; pos[p++]=y; pos[p++]=z;
+      uv[t++]=pt[3]??x; uv[t++]=pt[4]??z;
+      if(r && i) {
+        const k=r*n+i;
+        index[q++]=k-n-1; index[q++]=k-1; index[q++]=k-n;
+        index[q++]=k-1; index[q++]=k; index[q++]=k-n;
+      }
+    }
   }
   const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  g.setIndex(index);
+  g.setAttribute('position',new T.BufferAttribute(pos,3));
+  g.setAttribute('uv',new T.BufferAttribute(uv,2));
+  g.setIndex(new T.BufferAttribute(index,1));
   g.computeVertexNormals();
   return g;
 }
