@@ -57,7 +57,6 @@ if (isMobile) {
     engine.setQuality(high);
     world.setQuality(high);
     quality.setAttribute('aria-pressed', String(high));
-    quality.textContent = high ? 'HQ' : 'Lite';
   };
 }
 
