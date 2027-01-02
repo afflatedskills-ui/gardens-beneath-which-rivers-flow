@@ -106,7 +106,7 @@ const noise = latticeNoise + /* glsl */`
   }
 `;
 
-const relief = /* glsl */`
+const reliefGLSL = mobile => /* glsl */`
   #ifdef MICRO_RELIEF
     #ifdef MICRO_RADIAL
       vec2 radialHalf;
@@ -175,9 +175,13 @@ const relief = /* glsl */`
     float microTrace(vec2 uv, vec2 ray, float NoV) {
       float f0 = 1.0 - pomHeight(uv);
       if (f0 == 0.0) return 0.0;
-      int steps = 6 + int(2.0 * (1.0 - NoV) + 0.5);
+      ${mobile ? `
+      int steps = uDetailScale > 0.75 ? 3 + int(1.0 - NoV + 0.5) : 3;
       float lo = 0.0, hi = 1.0, f1 = 0.0;
-      for (int i = 1; i <= 8; ++i) {
+      for (int i = 1; i <= 4; ++i) {` : `
+      int steps = uDetailScale > 0.75 ? 6 + int(2.0 * (1.0 - NoV) + 0.5) : 4;
+      float lo = 0.0, hi = 1.0, f1 = 0.0;
+      for (int i = 1; i <= 8; ++i) {`}
         hi = float(i) / float(steps);
         f1 = 1.0 - pomHeight(uv - ray * hi) - hi;
         if (f1 <= 0.0 || i == steps) break;
@@ -202,7 +206,7 @@ const relief = /* glsl */`
   #endif
 `;
 
-const stone = /* glsl */`
+const stoneGLSL = mobile => /* glsl */`
   // Rotate the lattice off the building axes to avoid rows of mineral grains
   // on flat cuts. This orthonormal basis preserves the metric footprint.
   vec3 rock = mat3(0.8, 0.36, -0.48, 0.0, 0.8, 0.6, 0.6, -0.48, 0.64) * p;
@@ -221,8 +225,16 @@ const stone = /* glsl */`
   float cloud = microOctave(rock, 2.3, 0.0014, pxWorld, microHeight, extraAlpha2);
   float fleck = microOctave(rock, 17.0, 0.00088, pxWorld, microHeight, extraAlpha2);
   float grain = microOctave(rock, 79.0, 0.00073, pxWorld, microHeight, extraAlpha2);
-  float pore = microOctave(rock, 186.0, 0.00032, pxWorld, microHeight, extraAlpha2);
-  float crystal = microOctave(rock, 720.0, 0.000063, pxWorld, microHeight, extraAlpha2);
+  float pore = 0.0;
+  float crystal = 0.0;
+  ${mobile ? `
+  extraAlpha2 += pow2(0.00032 * 186.0) + pow2(0.000063 * 720.0);` : `
+  if (uDetailScale > 0.75) {
+    pore = microOctave(rock, 186.0, 0.00032, pxWorld, microHeight, extraAlpha2);
+    crystal = microOctave(rock, 720.0, 0.000063, pxWorld, microHeight, extraAlpha2);
+  } else {
+    extraAlpha2 += pow2(0.00032 * 186.0) + pow2(0.000063 * 720.0);
+  }`}
 
   // Warp a slow mineral stratum, then filter the two widths of the vein.
   vec3 strata = vec3(p.x + 0.47*p.y, p.y*0.53 + p.z*0.24, p.z*0.77);
@@ -282,7 +294,7 @@ const stone = /* glsl */`
     #endif
     vec3 viewTS = normalize(cameraPosition - p) * frame;
     float facing = saturate(viewTS.z);
-    float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, length(vViewPosition));
+    float fade = (1.0 - smoothstep(uFadeStart, uFadeEnd, length(vViewPosition))) * uDetailScale;
     #ifdef MICRO_TILE
       fade *= step(0.99, panelN.y);
       #ifdef MICRO_RADIAL
@@ -304,16 +316,18 @@ const stone = /* glsl */`
       if (cut > 0.0) {
         vec2 slope = pomSlope(panelUV, pxWorld) * (depth * fade * resolved);
         reliefSlope = mat3(viewMatrix) * (frame[0] * slope.x + frame[1] * slope.y);
-        #ifdef MICRO_RADIAL
-          // Trace towards the terrace sun from the actual parallax hit.
-          vec3 L = normalize(vec3(-.72,.67,-.4)) * frame;
-          for (int i=1; i<=5; ++i) {
-            float rise = cut * float(i) / 5.;
-            vec2 hit = panelUV + L.xy / L.z * (rise * depth * fade * resolved);
-            float obstruction = pomHeight(hit) - (1.-cut+rise);
-            incisionShadow = max(incisionShadow, smoothstep(.015,.19,obstruction));
+        ${mobile ? '' : `#ifdef MICRO_RADIAL
+          if (uDetailScale > 0.75) {
+            // Trace towards the terrace sun from the actual parallax hit.
+            vec3 L = normalize(vec3(-.72,.67,-.4)) * frame;
+            for (int i=1; i<=5; ++i) {
+              float rise = cut * float(i) / 5.;
+              vec2 hit = panelUV + L.xy / L.z * (rise * depth * fade * resolved);
+              float obstruction = pomHeight(hit) - (1.-cut+rise);
+              incisionShadow = max(incisionShadow, smoothstep(.015,.19,obstruction));
+            }
           }
-        #endif
+        #endif`}
       }
     }
     // Let the small incisions disappear before the much wider mortar joint.
@@ -541,26 +555,58 @@ const lighting = /* glsl */`
   reflectedLight.indirectSpecular *= computeSpecularOcclusion(microNoV, microAO, material.roughness);
 `;
 
+/** Shared quality uniforms for runtime HQ/Lite switching without recompiling. */
+export function createMicroQuality({ mobile = false, high = true } = {}) {
+  const uniforms = {
+    uFadeStart: { value: 12.0 },
+    uFadeEnd: { value: 28.0 },
+    uDetailScale: { value: 1.0 }
+  };
+  function setQuality(isHigh) {
+    if (isHigh) {
+      uniforms.uFadeStart.value = mobile ? 8.0 : 12.0;
+      uniforms.uFadeEnd.value = mobile ? 18.0 : 28.0;
+      uniforms.uDetailScale.value = 1.0;
+    } else {
+      uniforms.uFadeStart.value = 5.0;
+      uniforms.uFadeEnd.value = 12.0;
+      uniforms.uDetailScale.value = 0.5;
+    }
+  }
+  setQuality(high);
+  return { mobile, uniforms, setQuality };
+}
+
 /** Add a metre-scaled finish to a MeshStandardMaterial or MeshPhysicalMaterial. */
-export function withMicroDetail(material, variant, { arcade, pools, shore, surfaceGLSL, helpers = '', key, daylight = false, metalnessGLSL = '' } = {}) {
+export function withMicroDetail(material, variant, { arcade, pools, shore, surfaceGLSL, helpers = '', key, daylight = false, metalnessGLSL = '', mobile = false, quality } = {}) {
+  const isMobile = quality?.mobile ?? mobile;
+  const qualityUniforms = quality?.uniforms ?? createMicroQuality({ mobile: isMobile }).uniforms;
   const features = variants[variant];
-  const defines = (shore ? '#define MICRO_SHORE\n' : '') + (daylight ? '#define MICRO_DAYLIGHT\n' : '') + features.map(key => '#define MICRO_' + key + '\n').join('');
-  const surface = surfaceGLSL ?? (features.includes('METAL') ? metal : features.includes('FABRIC') ? fabric : stone);
-  material.customProgramCacheKey = () => key ?? (daylight ? 'micro-daylight/' : 'micro-v7/') + variant;
+  const defines = (isMobile ? '#define MICRO_MOBILE\n' : '') + (shore ? '#define MICRO_SHORE\n' : '') + (daylight ? '#define MICRO_DAYLIGHT\n' : '') + features.map(f => '#define MICRO_' + f + '\n').join('');
+  const useDefaultStone = !surfaceGLSL && !features.includes('METAL') && !features.includes('FABRIC');
+  const surface = surfaceGLSL ?? (features.includes('METAL') ? metal : features.includes('FABRIC') ? fabric : stoneGLSL(isMobile));
+  const relief = reliefGLSL(isMobile);
+  const existingKey = Object.hasOwn(material, 'customProgramCacheKey') ? material.customProgramCacheKey() : '';
+  const baseKey = key ?? ((daylight ? 'micro-daylight/' : 'micro-v7/') + variant + (shore ? '+shore' : ''));
+  const composedKey = !key && existingKey && existingKey !== baseKey ? `${baseKey}/${existingKey}` : baseKey;
+  const cacheKey = isMobile ? `${composedKey}/mobile` : composedKey;
+  material.customProgramCacheKey = () => cacheKey;
   const finish = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     finish.call(material, shader, renderer);
+    shader.uniforms.uDetailScale = qualityUniforms.uDetailScale;
     if (shore) shader.uniforms.bankSurvey = {value:shore.survey};
-    if (surface === stone) shader.uniforms.uArcade = { value: arcade ?? [0, 0, 0] };
+    if (useDefaultStone) shader.uniforms.uArcade = { value: arcade ?? [0, 0, 0] };
     if (features.includes('WET')) Object.assign(shader.uniforms, pools);
     if (features.includes('RELIEF')) {
-      shader.uniforms.uFadeStart = { value: 12.0 };
-      shader.uniforms.uFadeEnd = { value: 28.0 };
+      shader.uniforms.uFadeStart = qualityUniforms.uFadeStart;
+      shader.uniforms.uFadeEnd = qualityUniforms.uFadeEnd;
     }
     shader.vertexShader = defines + varyings + shader.vertexShader.replace(
       '#include <project_vertex>', '#include <project_vertex>\n' + vertex);
     shader.fragmentShader = defines + varyings + shader.fragmentShader
       .replace('void main() {', /* glsl */`
+        uniform float uDetailScale;
         ${noise}
         ${helpers}
         ${shore?.helpers ?? ''}

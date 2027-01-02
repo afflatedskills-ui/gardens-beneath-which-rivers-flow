@@ -26,7 +26,7 @@ const stitchGLSL=/* glsl */`
 
 // The broad pattern follows the cloth as it gathers. The much finer yarn
 // relief uses the world-space footprint and roughness filter in microDetail.
-function textile(m,name,options,pattern) {
+function textile(m,name,options,pattern,shaderKey) {
   const cloth=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.64,...options});
   cloth.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec2 stitchUV;\n'+shader.vertexShader
@@ -50,7 +50,7 @@ function textile(m,name,options,pattern) {
         #include <opaque_fragment>
       `);
   };
-  return m.shade(withMicroDetail(cloth,'silk',{daylight:true}),name);
+  return m.shade(withMicroDetail(cloth,'silk',{daylight:true,key:shaderKey,quality:m.quality}),name);
 }
 
 function loom(m) {
@@ -64,14 +64,14 @@ function loom(m) {
     float hem=max(thread(end-.056,.019,pixel),thread(end-.106,.006,pixel));
     float embroidery=max(hem,.64*motif+.32*knot);
     diffuseColor.rgb*=.84+.24*smoothstep(.21,.27,star);
-  `);
+  `,'v14-textile-velvet');
   const sheer=textile(m,'Sundus • gathered emerald silk',{
     color:0x009669,transparent:true,opacity:.42,depthWrite:false,forceSinglePass:true
   },`
     float edge=min(loomUV.x,1.-loomUV.x);
     float embroidery=max(thread(edge-.046,.012,pixel),thread(loomUV.y-.96,.009,pixel));
     diffuseColor.a+=.34*embroidery+.14*pow2(sin(loomUV.x*18.85));
-  `);
+  `,'v14-textile-sheer');
   const pile=textile(m,'Zarabi • emerald and ivory rafraf',{color:0x026549,roughness:.91},`
     vec2 q=abs(loomUV);
     float edge=min(.5-max(q.x,q.y),(.86-q.x-q.y)*.707107);
@@ -95,7 +95,7 @@ function loom(m) {
     ground=mix(ground,vec3(.008,.057,.043),band*thread(field-.026,.013,pixel));
     diffuseColor.rgb=ground*(1.+.23*slub+.36*weave);
     embroidery=max(embroidery,max(band*tracer,thread(cut,.045,pixel)));
-  `);
+  `,'v14-textile-pile');
   return {velvet,sheer,pile};
 }
 
@@ -415,6 +415,7 @@ export function valleyFurnishings(shop,m,nav,time) {
     color:0xffffff,roughness:.157,clearcoat:.83,clearcoatRoughness:.12,
     emissive:0xffffff,emissiveIntensity:1.31
   });
+  fill.customProgramCacheKey=()=>'v14-cup-fill';
   fill.onBeforeCompile=shader=>{
     shader.vertexShader='varying float rim;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>

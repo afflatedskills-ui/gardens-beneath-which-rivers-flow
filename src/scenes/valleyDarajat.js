@@ -55,7 +55,7 @@ export function darajat(group,time) {
   function finish(name,color,metalness=.12) {
     const material=new T.MeshStandardMaterial({name,color,metalness,roughness:.37,
       emissive:color,emissiveIntensity:.12});
-    return vistaMaterial(material,name,null,'vVistaWorld',valleyFog,time);
+    return vistaMaterial(material,'v14-darajat',null,'vVistaWorld',valleyFog,time);
   }
   const masonry=finish('Terrace stone and cornices',0xffffff);
   const marble=finish('Ivory arcade',ivory), gilt=finish('Gilded roofs',gold,.56);

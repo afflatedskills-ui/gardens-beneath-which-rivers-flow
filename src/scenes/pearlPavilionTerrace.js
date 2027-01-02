@@ -14,7 +14,7 @@ function tube(path,radius,steps=24,sides=6) {
 
 // Solid nacre. The surface film and soft, backlit rim stay opaque from
 // either side of the shell. Only the carved openings give a view through.
-function motherOfPearl() {
+function motherOfPearl(quality) {
   const pearl=new T.MeshPhysicalMaterial({
     color:0xfff8ef,metalness:.045,roughness:.27,ior:1.56,
     clearcoat:.87,clearcoatRoughness:.165,iridescence:.47,iridescenceIOR:1.56
@@ -47,7 +47,7 @@ function motherOfPearl() {
         #include <opaque_fragment>
       `);
   };
-  return withMicroDetail(pearl,'nacre',{key:'v16-shell',daylight:true,surfaceGLSL:`
+  return withMicroDetail(pearl,'nacre',{key:'v16-shell',daylight:true,quality,surfaceGLSL:`
     vec3 shell=p*vec3(.8,1.16,.75);
     float ripple=microOctave(shell,1.14,.0014,pxWorld,microHeight,extraAlpha2);
     float shimmer=microOctave(shell,31.,.00019,pxWorld,microHeight,extraAlpha2);
@@ -87,7 +87,7 @@ function tentsAndCupolas(shop,m,nav,{couch,rug,stand},shell) {
 
 export function pavilion(shop,m,nav,furnishings) {
   const {couch,rug,stand,censer}=furnishings;
-  const shell=m.shade(motherOfPearl(),'Hollowed pearl • Khiyam and Janabidh');
+  const shell=m.shade(motherOfPearl(m.quality),'Hollowed pearl • Khiyam and Janabidh');
   const pearl=hollowPearl({radius:5.42,height:10.32,spring:3.27,arch:3.35,
     opening:.526,thickness:.54,doors:2});
   shop.place(pearl,shell,new V(0,5.85,pearlZ));

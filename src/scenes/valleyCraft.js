@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { vistaBatch } from './vistaBatch.js';
 import { vistaMaterial, valleyFog } from '../core/vistaAtmosphere.js';
 import { vistaShade } from '../core/vistaLight.js';
-import { pearlGravel, withMicroDetail } from '../core/microDetail.js';
+import { createMicroQuality, pearlGravel, withMicroDetail } from '../core/microDetail.js';
 import { refractionBuffer } from '../core/waterOptics.js';
 
 export const V=T.Vector3;
@@ -46,7 +46,7 @@ export function ribbon(rows) {
 
 // Fit the same cutter to full stretchers and half closers. The normal on
 // the unit mould records the direction around each rolled, 38 mm arris.
-function chasedBrick() {
+function chasedBrick(quality) {
   const metal=new T.MeshStandardMaterial({metalness:.964,roughness:.164});
   metal.onBeforeCompile=shader=>{
     const varying='varying vec3 brickPoint, brickHalf;\n';
@@ -72,7 +72,7 @@ function chasedBrick() {
       #include <opaque_fragment>
     `);
   };
-  return withMicroDetail(metal,'gold',{daylight:true,key:'v16-qusur-bevel',surfaceGLSL:`
+  return withMicroDetail(metal,'gold',{daylight:true,key:'v16-qusur-bevel',quality,surfaceGLSL:`
     vec3 inset=brickHalf-abs(brickPoint);
     float edgeDist=min(inset.x,inset.y);
     float face=1.-smoothstep(.008,.038,inset.z);
@@ -147,14 +147,14 @@ const bankGLSL=/* glsl */`
   }
 `;
 
-export function materials(light,time) {
+export function materials(light,time,quality=createMicroQuality()) {
   const shore={survey:shoreline(),helpers:bankGLSL};
   // Shadow a single dawn key, with cool fill even in the deepest gardens.
   // Both the finish and atmospheric pass run in linear light before AgX.
   function shade(m,name) {
     m.name=name;
     const finish=m.onBeforeCompile.bind(m);
-    return vistaMaterial(m,'v14/'+name,(shader,renderer)=>{
+    return vistaMaterial(m,'v14-shade',(shader,renderer)=>{
       finish(shader,renderer);
       Object.assign(shader.uniforms,light.uniforms);
       shader.fragmentShader=vistaShade+shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -176,7 +176,12 @@ export function materials(light,time) {
         #include <opaque_fragment>
       `);
     };
-    if(variant) withMicroDetail(m,variant,{daylight:true,key:'v14-micro/'+name,shore:variant==='alabaster'?shore:null});
+    if(variant) withMicroDetail(m,variant,{
+      daylight:true,
+      key:'v14-micro/'+(variant==='gold'?'gold-stripe':variant)+(variant==='alabaster'?'+shore':''),
+      shore:variant==='alabaster'?shore:null,
+      quality
+    });
     return shade(m,name);
   }
   // One draw per prototype across both gardens. The table, ewer, platter
@@ -193,7 +198,7 @@ export function materials(light,time) {
       #include <opaque_fragment>
     `);
   };
-  withMicroDetail(gardenMetal,'gold',{daylight:true,metalnessGLSL:`
+  withMicroDetail(gardenMetal,'gold',{daylight:true,key:'v14-garden-metal',quality,metalnessGLSL:`
     diffuseColor.rgb=vVistaWorld.x<0.?vec3(1.,.47,.041):vec3(.813,.926,1.);
     #ifdef USE_COLOR
       // Per-gate accents override the usual west/east garden zoning.
@@ -237,9 +242,9 @@ export function materials(light,time) {
       totalEmissiveRadiance+=metal*leafMark*.14;
     `);
   };
-  withMicroDetail(paving,'paving',{daylight:true,shore,key:'v20-marquetry',metalnessGLSL:pearlGravel(.957)});
+  withMicroDetail(paving,'paving',{daylight:true,shore,key:'v20-marquetry',quality,metalnessGLSL:pearlGravel(.957)});
   const sand=new T.MeshStandardMaterial({color:0xffedce,roughness:.89});
-  withMicroDetail(sand,'stone',{daylight:true,shore,key:'v20-darmak',metalnessGLSL:pearlGravel(.91),surfaceGLSL:`
+  withMicroDetail(sand,'stone',{daylight:true,shore,key:'v20-darmak',quality,metalnessGLSL:pearlGravel(.91),surfaceGLSL:`
     vec3 sandPos=mat3(.8,0.,.6,0.,1.,0.,-.6,0.,.8)*p;
     float ochre=micro_noise3(sandPos*.245);
     float thicket=.46*ochre+.31*micro_noise3(sandPos*1.3+ochre)
@@ -260,11 +265,12 @@ export function materials(light,time) {
     normalMap:pbrTexture('pebbles_nor_gl.jpg',.5),
     roughnessMap:pbrTexture('pebbles_rough.jpg',.5)
   });
-  withMicroDetail(bed,'gem',{daylight:true,key:'v16-gravel',surfaceGLSL:`
+  withMicroDetail(bed,'gem',{daylight:true,key:'v16-gravel',quality,surfaceGLSL:`
     float drift=microOctave(p,3.8,.004,pxWorld,microHeight,extraAlpha2);
     diffuseColor.rgb*=.88+.4*drift;
   `,metalnessGLSL:pearlGravel(.19)});
   const gem=new T.MeshStandardMaterial({metalness:.18,roughness:.16});
+  gem.customProgramCacheKey=()=>'v14-gem';
   gem.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 eye=normalize(vViewPosition);
@@ -279,7 +285,7 @@ export function materials(light,time) {
     'v14-glow',null,'vVistaWorld',valleyFog,time);
   glow.name='Lantern light';
   return {
-    shade, glow, refraction:refractionBuffer(),
+    shade, glow, quality, refraction:refractionBuffer(),
     gardenMetal:shade(gardenMetal,'West garden gold • East garden silver'),
     paving:shade(paving,'Inlaid marble'),sand:shade(sand,'Darmak and saffron'),
     stone:finish('Carved alabaster',0xfff0d9,0,.78,'alabaster',{
@@ -298,7 +304,7 @@ export function materials(light,time) {
       sheen:.18,sheenColor:0x442419,sheenRoughness:1}),'Velvet musk mortar'),
     gem:shade(gem,'Pearls and rubies'),
     bed:shade(bed,'Pearl gravel'),
-    brick:shade(chasedBrick(),'Qusur • chamfered gold and silver')
+    brick:shade(chasedBrick(quality),'Qusur • chamfered gold and silver')
   };
 }
 

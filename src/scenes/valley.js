@@ -4,6 +4,7 @@ import * as T from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { vistaLight } from '../core/vistaLight.js';
+import { createMicroQuality } from '../core/microDetail.js';
 import { configurePbrAssets } from '../core/pbrAssets.js';
 import { horizonChambers, valleyFog } from '../core/vistaAtmosphere.js';
 import { flowNoise } from '../core/waterOptics.js';
@@ -397,7 +398,7 @@ export function buildPrecincts(group,shop,m,time,garden) {
   const furnishings=valleyFurnishings(shop,m,nav,time);
   pavilion(shop,m,nav,furnishings);
   summit(group,shop,m,orn,nav,garden,furnishings);
-  const growCanopy=buildShadeTree(group,time,nav);
+  const growCanopy=buildShadeTree(group,time,nav,m.quality);
   springheads(group,shop,m,time,nav);
   gardens(garden,orn,nav,seeded(2876));
   fruitGrove(shop,m,nav,seeded(5628),grade);
@@ -414,7 +415,8 @@ export function buildLandscape(group,palette,time,mobile) {
   air.name='sky';
   group.add(site,outer,air);
   const {light}=palette;
-  const shop=workshop(site),m=materials(light,time);
+  const quality=createMicroQuality({mobile});
+  const shop=workshop(site),m=materials(light,time,quality);
   const garden=groves(site,time,seeded(327),palette);
   const {nav,growCanopy}=buildPrecincts(site,shop,m,time,garden);
   const leaves=growCanopy();
@@ -426,7 +428,7 @@ export function buildLandscape(group,palette,time,mobile) {
   sky(air,time);
   lightShafts(air,time);
   const motes=wind(air,time,mobile);
-  return {site,outer,air,nav,leaves,gems,motes};
+  return {site,outer,air,nav,leaves,gems,motes,quality};
 }
 
 // The custom river shaders share the PMREM with the standard materials.
@@ -471,7 +473,7 @@ export function buildValley({scene,renderer,pmrem},mobile) {
   light.waterSky={value:null};
   configurePbrAssets({renderer,mobile});
   valleyEnvironment(scene,pmrem,light.waterSky);
-  const {site,nav,leaves,gems,motes}=buildLandscape(group,palette,time,mobile);
+  const {site,nav,leaves,gems,motes,quality}=buildLandscape(group,palette,time,mobile);
   light.bake(site,renderer);
   const setDetail=cullValleyInstances(scene,site,[gems],new Map([[leaves,.68]]));
   const count=gems.count;
@@ -488,6 +490,7 @@ export function buildValley({scene,renderer,pmrem},mobile) {
     },
     setQuality(high) {
       setDetail(high);
+      quality.setQuality(high);
       gems.count=high?count:Math.floor(count*.37);
       motes.geometry.setDrawRange(0,high?Infinity:850);
     }
