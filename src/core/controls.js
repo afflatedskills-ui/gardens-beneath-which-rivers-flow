@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export function createFirstPersonControls(camera, domElement, constrain) {
+export function createFirstPersonControls(camera, domElement, constrain, motionPreference = null) {
   const state = {
     yaw: 0,
     pitch: 0.12, // slight upward sightline toward the monumental trunk & canopy
@@ -15,16 +15,30 @@ export function createFirstPersonControls(camera, domElement, constrain) {
 
   // Keep the walking position independent of the transient lens offsets.
   const body = camera.position.clone();
+  const isReducedMotion = () => Boolean(motionPreference?.isReduced?.());
   let elapsed = 0, phase = 0, stride = 0, lean = 0, previousYaw = 0;
   const applyRotation = () => {
     camera.rotation.order = 'YXZ';
     camera.rotation.y = state.yaw;
+    if (isReducedMotion()) {
+      camera.rotation.x = state.pitch;
+      camera.rotation.z = 0;
+      return;
+    }
     const breath = .0018 * (.72 * Math.sin(1.37 * elapsed) + .28 * Math.sin(2.21 * elapsed));
     camera.rotation.x = state.pitch + breath;
     camera.rotation.z = THREE.MathUtils.clamp(lean + .0012 * Math.sin(.93 * elapsed)
       + .0005 * Math.sin(1.83 * elapsed), -.028, .028);
   };
   applyRotation();
+  motionPreference?.subscribe?.((reduced) => {
+    if (reduced) {
+      elapsed = phase = stride = lean = 0;
+      previousYaw = state.yaw;
+      camera.position.copy(body);
+      applyRotation();
+    }
+  });
 
   window.addEventListener('keydown', (e) => state.keys.add(e.code));
   window.addEventListener('keyup', (e) => state.keys.delete(e.code));
@@ -157,6 +171,13 @@ export function createFirstPersonControls(camera, domElement, constrain) {
       }
       const { damp, clamp } = THREE.MathUtils;
       body.y = damp(body.y, getGroundY(body.x, body.z) + state.eyeHeight, 19, dt);
+      if (isReducedMotion()) {
+        elapsed = phase = stride = lean = 0;
+        previousYaw = state.yaw;
+        camera.position.copy(body);
+        applyRotation();
+        return;
+      }
       // Measure travel after collision response so pushing a wall stays quiet.
       const dx = body.x - x, dz = body.z - z;
       const speed = Math.hypot(dx, dz) / (dt * state.speed);
