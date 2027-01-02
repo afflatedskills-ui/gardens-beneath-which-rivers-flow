@@ -18,13 +18,22 @@ function pinkNoise(ctx, seconds) {
   return buffer;
 }
 
-export function createSoundscape(isMobile = false) {
+export function createSoundscape(isMobile = false, shortcuts = null) {
   const controls = document.getElementById('audio-controls');
   const button = document.getElementById('sound');
   const slider = document.getElementById('volume');
-  const shortcut = isMobile ? '' : ' (M)';
-  button.textContent = 'Mute' + shortcut;
-  button.setAttribute('aria-pressed', 'false');
+  const DEFAULT_VOLUME = 1;
+  let ctx, master, muted = false;
+  let volume = slider ? Math.min(1, Math.max(0, Number(slider.value) / 100)) : DEFAULT_VOLUME;
+  if (Number.isNaN(volume)) volume = DEFAULT_VOLUME;
+  function syncButton() {
+    const key = isMobile ? null : (shortcuts ? shortcuts.formatKey('M') : 'M');
+    button.textContent = 'Mute' + (key ? ` (${key})` : '');
+    button.setAttribute('aria-pressed', String(muted));
+    if (key) button.setAttribute('aria-keyshortcuts', key);
+    else button.removeAttribute?.('aria-keyshortcuts');
+  }
+  syncButton();
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) {
     if (controls) controls.hidden = true;
@@ -35,10 +44,7 @@ export function createSoundscape(isMobile = false) {
       dispose() {}
     };
   }
-  const DEFAULT_VOLUME = 1;
-  let ctx, master, muted = false;
-  let volume = slider ? Math.min(1, Math.max(0, Number(slider.value) / 100)) : DEFAULT_VOLUME;
-  if (Number.isNaN(volume)) volume = DEFAULT_VOLUME;
+  const unsubscribeShortcuts = shortcuts ? shortcuts.onChange(syncButton) : null;
   const layers = [];
   const sources = [];
   function applyGain(timeConstant = 0.025) {
@@ -96,7 +102,7 @@ export function createSoundscape(isMobile = false) {
       volume = DEFAULT_VOLUME;
       if (slider) slider.value = String(Math.round(volume * 100));
     }
-    button.setAttribute('aria-pressed', String(muted));
+    syncButton();
     applyGain(0.025);
   }
   function onVolume() {
@@ -109,14 +115,20 @@ export function createSoundscape(isMobile = false) {
     } else if (muted) {
       muted = false;
     }
-    button.setAttribute('aria-pressed', String(muted));
+    syncButton();
     if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
     applyGain(0.025);
   }
   function interact(event) {
     if (!ctx) return;
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    if (event.code === 'KeyM' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) toggle();
+    const isMuteKey = shortcuts
+      ? shortcuts.matchesKey(event, 'KeyM')
+      : (event.code === 'KeyM' && !event.ctrlKey && !event.metaKey && !event.altKey);
+    if ((!event.type || event.type === 'keydown') && !event.repeat && isMuteKey) {
+      if (shortcuts?.getMode() === 'alt' && event.preventDefault) event.preventDefault();
+      toggle();
+    }
   }
   window.addEventListener('pointerdown', interact);
   window.addEventListener('keydown', interact);
@@ -148,6 +160,7 @@ export function createSoundscape(isMobile = false) {
       }
     },
     dispose() {
+      unsubscribeShortcuts?.();
       window.removeEventListener('pointerdown', interact);
       window.removeEventListener('keydown', interact);
       button.removeEventListener('click', interact);

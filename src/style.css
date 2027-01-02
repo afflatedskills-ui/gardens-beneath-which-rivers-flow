@@ -179,7 +179,7 @@ html.is-mobile {
   max-width:calc(100vw - var(--stick) - 54px - var(--left) - var(--right));
   border-radius:22px;
 }
-.is-mobile #hud span { display:none }
+.is-mobile #hud span, .is-mobile #shortcuts { display:none }
 .is-mobile #hud button { min-height:40px; padding:8px 11px }
 .is-mobile #audio-controls {
   right:calc(16px + var(--right));
@@ -249,8 +249,10 @@ html.is-mobile {
   .is-mobile .note { font-size:12px; margin:7px auto; line-height:1.4 }
   .is-mobile #enter-btn { margin-top:9px; padding:10px 24px }
 }
-#lens, #motion { font-size:11px; padding:7px 10px; border-radius:24px; background:#efd19312 }
-#lens[aria-pressed="true"], #motion[aria-pressed="true"] { color:#ffe8b5; background:#efd19326 }
+#lens, #shortcuts { font-size:11px; padding:7px 10px; border-radius:24px; background:#efd19312 }
+#motion { font-size:11px; padding:7px 10px; border-radius:24px; background:#efd19312 }
+#lens[aria-pressed="true"], #motion[aria-pressed="true"], #shortcuts[data-mode="alt"] { color:#ffe8b5; background:#efd19326 }
+#shortcuts[data-mode="off"] { color:#d1dcd4; background:#ffffff0d }
 #sound { font-size:11px; padding:7px 11px; border-radius:24px; background:#efd19312 }
 #sound[aria-pressed="true"] { color:#112f28; background:var(--gold); transition:none }
 #sound[aria-pressed="true"]:hover { color:#112f28; background:#fff0cc }
