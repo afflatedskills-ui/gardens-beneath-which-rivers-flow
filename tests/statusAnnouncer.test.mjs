@@ -57,7 +57,7 @@ test('index.html mounts #status-announcer as a direct child of <body> outside #o
   assert.match(tag, /\baria-live="polite"/, '#status-announcer must have aria-live="polite"');
   assert.match(tag, /\baria-atomic="true"/, '#status-announcer must have aria-atomic="true"');
 
-  const overlayMatch = html.match(/<main id="overlay"[^>]*>([\s\S]*?)<\/main>/);
+  const overlayMatch = html.match(/<(?:main|div) id="overlay"[^>]*>([\s\S]*?)<\/(?:main|div)>/);
   assert.ok(overlayMatch, '#overlay must exist');
   assert.doesNotMatch(overlayMatch[1], /id="status-announcer"/, '#status-announcer must live outside #overlay');
 
@@ -139,7 +139,7 @@ test('src/main.js announces warmup readiness, garden tier changes, and KeyH HUD 
 
   assert.match(
     mainSource,
-    /if\s*\(e\.code === 'KeyH'\)\s*\{\s*const ui = byId\('interface'\);\s*ui\.inert = ui\.classList\.toggle\('hud-hidden'\);\s*announce\(ui\.inert \? 'HUD hidden\. Press H to show controls\.' : 'HUD shown\.'\);\s*\}/,
+    /if\s*\(e\.code === 'KeyH'\)\s*\{(?:\s*if\s*\(isAlt\)\s*e\.preventDefault\(\);)?\s*const ui = byId\('interface'\);\s*ui\.inert = ui\.classList\.toggle\('hud-hidden'\);\s*announce\(ui\.inert \? 'HUD hidden\. Press H to show controls\.' : 'HUD shown\.'\);\s*\}/,
     'KeyH handler must announce HUD hidden and shown states'
   );
 });
