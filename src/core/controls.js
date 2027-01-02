@@ -1,9 +1,15 @@
 import * as THREE from 'three';
 
+const MIN_PITCH = -1.15;
+const MAX_PITCH = 1.25;
+const DEFAULT_PITCH = 0.12;
+const LOOK_YAW_SPEED = 1.5;
+const LOOK_PITCH_SPEED = 1.15;
+
 export function createFirstPersonControls(camera, domElement, constrain, motionPreference = null) {
   const state = {
     yaw: 0,
-    pitch: 0.12, // slight upward sightline toward the monumental trunk & canopy
+    pitch: DEFAULT_PITCH, // slight upward sightline toward the monumental trunk & canopy
     keys: new Set(),
     dragging: false,
     lastX: 0,
@@ -40,7 +46,10 @@ export function createFirstPersonControls(camera, domElement, constrain, motionP
     }
   });
 
-  window.addEventListener('keydown', (e) => state.keys.add(e.code));
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    state.keys.add(e.code);
+  });
   window.addEventListener('keyup', (e) => state.keys.delete(e.code));
 
   domElement.addEventListener('mousedown', (e) => {
@@ -57,7 +66,7 @@ export function createFirstPersonControls(camera, domElement, constrain, motionP
     state.lastX = e.clientX;
     state.lastY = e.clientY;
     state.yaw -= dx * 0.0022;
-    state.pitch = THREE.MathUtils.clamp(state.pitch - dy * 0.0022, -1.15, 1.25);
+    state.pitch = THREE.MathUtils.clamp(state.pitch - dy * 0.0022, MIN_PITCH, MAX_PITCH);
     applyRotation();
   });
 
@@ -107,7 +116,7 @@ export function createFirstPersonControls(camera, domElement, constrain, motionP
           if (id === walking?.id) steer(touch);
           if (id === looking?.id) {
             state.yaw -= (x - looking.x) * 0.004;
-            state.pitch = THREE.MathUtils.clamp(state.pitch - (y - looking.y) * 0.004, -1.15, 1.25);
+            state.pitch = THREE.MathUtils.clamp(state.pitch - (y - looking.y) * 0.004, MIN_PITCH, MAX_PITCH);
             looking.x = x;
             looking.y = y;
             applyRotation();
@@ -129,6 +138,17 @@ export function createFirstPersonControls(camera, domElement, constrain, motionP
     document.addEventListener('visibilitychange', reset);
   }
 
+  function rotateBy(deltaYaw = 0, deltaPitch = 0) {
+    state.yaw += deltaYaw;
+    state.pitch = THREE.MathUtils.clamp(state.pitch + deltaPitch, MIN_PITCH, MAX_PITCH);
+    applyRotation();
+  }
+
+  function resetLook() {
+    state.pitch = THREE.MathUtils.clamp(DEFAULT_PITCH, MIN_PITCH, MAX_PITCH);
+    applyRotation();
+  }
+
   function reset() {
     releaseStick();
     looking = null;
@@ -137,7 +157,7 @@ export function createFirstPersonControls(camera, domElement, constrain, motionP
   }
   window.addEventListener('blur', reset);
   return {
-    reset, enableTouch,
+    reset, enableTouch, rotateBy, resetLook,
     setPose(pos, yaw, pitch) {
       body.copy(pos);
       camera.position.copy(body);
@@ -150,6 +170,10 @@ export function createFirstPersonControls(camera, domElement, constrain, motionP
     update(dt, getGroundY) {
       if (dt <= 0) return;
       elapsed += dt;
+      const yawInput = (state.keys.has('KeyQ') ? 1 : 0) - (state.keys.has('KeyE') ? 1 : 0);
+      const pitchInput = (state.keys.has('KeyR') ? 1 : 0) - (state.keys.has('KeyF') ? 1 : 0);
+      if (yawInput) state.yaw += yawInput * LOOK_YAW_SPEED * dt;
+      if (pitchInput) state.pitch = THREE.MathUtils.clamp(state.pitch + pitchInput * LOOK_PITCH_SPEED * dt, MIN_PITCH, MAX_PITCH);
       const { x, z } = body;
       move.set(0, 0, 0);
       forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));

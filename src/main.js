@@ -67,11 +67,35 @@ function travel(id) {
   glide=startGlide(camera,controls,world,bookmarks[id-1],motionPreference);
 }
 
+const LOOK_YAW_STEP = 0.22;
+const LOOK_PITCH_STEP = 0.16;
+
+function lookBy(deltaYaw, deltaPitch) {
+  if (!takeControl()) return;
+  controls.rotateBy(deltaYaw, deltaPitch);
+}
+
+function centerLook() {
+  if (!takeControl()) return;
+  controls.resetLook();
+}
+
+byId('look-left').addEventListener('click', () => lookBy(LOOK_YAW_STEP, 0));
+byId('look-right').addEventListener('click', () => lookBy(-LOOK_YAW_STEP, 0));
+byId('look-up').addEventListener('click', () => lookBy(0, LOOK_PITCH_STEP));
+byId('look-down').addEventListener('click', () => lookBy(0, -LOOK_PITCH_STEP));
+byId('look-center').addEventListener('click', centerLook);
+
 locations.forEach((button,i) => { button.onclick = () => travel(i+1); });
 renderer.domElement.addEventListener('mousedown', takeControl);
 window.addEventListener('keydown', e => {
   if (!entered || e.metaKey || e.altKey || e.ctrlKey || e.repeat) return;
   if (/^(Key[WASD]|Arrow)/.test(e.code)) takeControl();
+  if (e.code === 'KeyQ') lookBy(LOOK_YAW_STEP, 0);
+  if (e.code === 'KeyE') lookBy(-LOOK_YAW_STEP, 0);
+  if (e.code === 'KeyR') lookBy(0, LOOK_PITCH_STEP);
+  if (e.code === 'KeyF') lookBy(0, -LOOK_PITCH_STEP);
+  if (e.code === 'KeyX') centerLook();
   if (e.code === 'KeyC') toggleLens();
   if (e.code === 'KeyR') toggleMotion();
   if (e.code === 'KeyH') {
@@ -109,6 +133,7 @@ engine.warmup().then(() => {
 });
 byId('enter-btn').onclick = () => {
   entered=true;
+  controls.reset();
   const overlay = byId('overlay');
   overlay.inert = true;
   overlay.classList.add('hidden');
