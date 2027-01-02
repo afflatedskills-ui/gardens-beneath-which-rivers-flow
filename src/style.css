@@ -29,6 +29,14 @@ nav { top:16px; right:16px }
 #interface nav button:focus-visible { outline-offset:2px }
 #hud { bottom:16px; left:16px; font-size:12px }
 #hud span { margin:0 12px }
+#audio-controls {
+  position:fixed; bottom:16px; right:136px; z-index:2;
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+  max-width:calc(100vw - 32px);
+  background:#041d19cf; backdrop-filter:blur(18px); border:1px solid var(--line); border-radius:40px;
+  font:12px system-ui,sans-serif; padding:4px 12px 4px 4px; color:#faf2dc;
+}
+#audio-controls[hidden] { display:none }
 #look-controls {
   bottom:16px; right:16px;
   display:grid;
@@ -173,6 +181,14 @@ html.is-mobile {
 }
 .is-mobile #hud span { display:none }
 .is-mobile #hud button { min-height:40px; padding:8px 11px }
+.is-mobile #audio-controls {
+  right:calc(16px + var(--right));
+  bottom:calc(82px + var(--bottom));
+  max-width:calc(100vw - var(--stick) - 48px - var(--left) - var(--right));
+  justify-content:center;
+}
+.is-mobile #sound { min-height:40px; padding:8px 11px }
+.is-mobile #volume { width:72px; min-height:36px }
 .is-mobile #look-controls {
   right:calc(16px + var(--right));
   bottom:calc(132px + var(--bottom));
@@ -235,3 +251,7 @@ html.is-mobile {
 }
 #lens, #motion { font-size:11px; padding:7px 10px; border-radius:24px; background:#efd19312 }
 #lens[aria-pressed="true"], #motion[aria-pressed="true"] { color:#ffe8b5; background:#efd19326 }
+#sound { font-size:11px; padding:7px 11px; border-radius:24px; background:#efd19312 }
+#sound[aria-pressed="true"] { color:#112f28; background:var(--gold); transition:none }
+#sound[aria-pressed="true"]:hover { color:#112f28; background:#fff0cc }
+#volume { width:76px; height:20px; margin:0; accent-color:var(--gold); cursor:pointer }
