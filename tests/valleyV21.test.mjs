@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { pbrTexture, pbrColorSpace } from '../src/core/pbrAssets.js';
+import { pbrTexture, pbrColorSpace, resetPbrAssets } from '../src/core/pbrAssets.js';
 import { buildLandscape, valleyEnvironment } from '../src/scenes/valley.js';
 import { valleyFog } from '../src/core/vistaAtmosphere.js';
 
@@ -42,11 +42,13 @@ test('AgX dawn keeps the room until the HDR sky is filtered',async t=>{
 });
 
 test('PBR maps skip Node, cache repeats and decode only diffuse as sRGB',t=>{
+  t.after(resetPbrAssets);
   assert.equal(pbrTexture('marble_diff.jpg'),null);
   globals(t,{window:{}});
   assert.equal(pbrTexture('marble_diff.jpg'),null);
   globals(t,{Image:class {},document:{createElement:()=>({getContext:()=>({fillRect(){}})})}});
-  const load=t.mock.method(T.ImageLoader.prototype,'load',()=>{});
+  const pending=new Map();
+  const load=t.mock.method(T.ImageLoader.prototype,'load',(url,onLoad)=>{ pending.set(url,onLoad); });
   for(const suffix of ['diff','nor_gl','rough']) {
     const file='marble_'+suffix+'.jpg';
     const texture=pbrTexture(file,.25);
@@ -59,6 +61,56 @@ test('PBR maps skip Node, cache repeats and decode only diffuse as sRGB',t=>{
     assert.deepEqual(texture.repeat.toArray(),[.25,.25]);
   }
   assert.equal(load.mock.callCount(),3);
+
+  // Requesting the same file with a second repeat shares THREE.Source without another load.
+  const pavingNor=pbrTexture('marble_nor_gl.jpg',1/4.8);
+  const stoneNor=pbrTexture('marble_nor_gl.jpg',1);
+  assert.notEqual(pavingNor,stoneNor);
+  assert.deepEqual(pavingNor.repeat.toArray(),[1/4.8,1/4.8]);
+  assert.deepEqual(stoneNor.repeat.toArray(),[1,1]);
+  assert.equal(pavingNor.source,stoneNor.source);
+  assert.equal(load.mock.callCount(),3);
+
+  // Invoking the load callback disposes all tracked variants before attaching the new THREE.Source(image).
+  const placeholderSource=pavingNor.source;
+  const disposeEvents=[];
+  for(const [label,tex] of [['paving',pavingNor],['stone',stoneNor]]) {
+    const origDispose=tex.dispose.bind(tex);
+    tex.dispose=()=>{
+      disposeEvents.push({label,sourceAtDispose:tex.source});
+      origDispose();
+    };
+  }
+  const loadedImage={width:2048,height:2048};
+  pending.get('./assets/pbr/marble_nor_gl.jpg')(loadedImage);
+  assert.equal(disposeEvents.length,2);
+  for(const ev of disposeEvents) assert.equal(ev.sourceAtDispose,placeholderSource);
+  assert.notEqual(pavingNor.source,placeholderSource);
+  assert.equal(pavingNor.source,stoneNor.source);
+  assert.equal(pavingNor.image,loadedImage);
+  assert.equal(stoneNor.image,loadedImage);
+  assert.deepEqual(pavingNor.repeat.toArray(),[1/4.8,1/4.8]);
+  assert.deepEqual(stoneNor.repeat.toArray(),[1,1]);
+
+  // Later repeat requests reuse the loaded THREE.Source without starting another load.
+  const lateNor=pbrTexture('marble_nor_gl.jpg',2);
+  assert.equal(load.mock.callCount(),3);
+  assert.equal(lateNor.source,pavingNor.source);
+  assert.equal(lateNor.image,loadedImage);
+  assert.deepEqual(lateNor.repeat.toArray(),[2,2]);
+
+  // Across all 12 valley scene call sites (8 unique files), ImageLoader.load runs 8 times.
+  resetPbrAssets();
+  load.mock.resetCalls();
+  const sceneCalls=[
+    ['marble_diff.jpg',1/4.8],['marble_nor_gl.jpg',1/4.8],['marble_rough.jpg',1/4.8],
+    ['pebbles_diff.jpg',.5],['pebbles_nor_gl.jpg',.5],['pebbles_rough.jpg',.5],
+    ['marble_nor_gl.jpg',1],['marble_rough.jpg',1],
+    ['bark_nor_gl.jpg',2],['bark_rough.jpg',2],
+    ['bark_nor_gl.jpg',2],['bark_rough.jpg',2]
+  ];
+  for(const [file,rep] of sceneCalls) pbrTexture(file,rep);
+  assert.equal(load.mock.callCount(),8);
 });
 
 function draws(root) {
