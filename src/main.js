@@ -2,10 +2,12 @@ import { createEngine } from './core/engine.js';
 import { createSoundscape } from './core/audio.js';
 import { createFirstPersonControls } from './core/controls.js';
 import { startGlide } from './core/glide.js';
+import { createMotionPreference } from './core/motionPreference.js';
 import { buildValley, bookmarks } from './scenes/valley.js';
 import { tierAt } from './scenes/valleyPlan.js';
 
 const byId = id => document.getElementById(id);
+const motionPreference = createMotionPreference();
 const isMobile = window.matchMedia('(pointer: coarse)').matches ||
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
 document.documentElement.classList.toggle('is-mobile', isMobile);
@@ -13,7 +15,7 @@ const engine = createEngine(byId('app'), isMobile);
 const { renderer, camera, timer } = engine;
 const audio = createSoundscape(isMobile);
 const world = buildValley(engine, isMobile);
-const controls = createFirstPersonControls(camera, renderer.domElement, world.constrain);
+const controls = createFirstPersonControls(camera, renderer.domElement, world.constrain, motionPreference);
 const locations = ['first','second','third'].map(byId);
 let current=1, entered=false, glide=null;
 camera.position.set(0,1.75,85);
@@ -29,6 +31,18 @@ function toggleLens() {
   lens.textContent = bodycam ? 'Lens: Bodycam' : 'Lens: Clean';
 }
 lens.onclick = toggleLens;
+
+const motionButton = byId('motion');
+function syncMotionButton(reduced) {
+  motionButton.setAttribute('aria-pressed', String(reduced));
+  if (reduced) glide = null;
+}
+syncMotionButton(motionPreference.isReduced());
+motionPreference.subscribe(syncMotionButton);
+function toggleMotion() {
+  motionPreference.toggle();
+}
+motionButton.onclick = toggleMotion;
 
 function takeControl() {
   if (!entered) return false;
@@ -50,15 +64,40 @@ if (isMobile) {
 function travel(id) {
   if (!entered) return;
   controls.reset();
-  glide=startGlide(camera,controls,world,bookmarks[id-1]);
+  glide=startGlide(camera,controls,world,bookmarks[id-1],motionPreference);
 }
+
+const LOOK_YAW_STEP = 0.22;
+const LOOK_PITCH_STEP = 0.16;
+
+function lookBy(deltaYaw, deltaPitch) {
+  if (!takeControl()) return;
+  controls.rotateBy(deltaYaw, deltaPitch);
+}
+
+function centerLook() {
+  if (!takeControl()) return;
+  controls.resetLook();
+}
+
+byId('look-left').addEventListener('click', () => lookBy(LOOK_YAW_STEP, 0));
+byId('look-right').addEventListener('click', () => lookBy(-LOOK_YAW_STEP, 0));
+byId('look-up').addEventListener('click', () => lookBy(0, LOOK_PITCH_STEP));
+byId('look-down').addEventListener('click', () => lookBy(0, -LOOK_PITCH_STEP));
+byId('look-center').addEventListener('click', centerLook);
 
 locations.forEach((button,i) => { button.onclick = () => travel(i+1); });
 renderer.domElement.addEventListener('mousedown', takeControl);
 window.addEventListener('keydown', e => {
   if (!entered || e.metaKey || e.altKey || e.ctrlKey || e.repeat) return;
   if (/^(Key[WASD]|Arrow)/.test(e.code)) takeControl();
+  if (e.code === 'KeyQ') lookBy(LOOK_YAW_STEP, 0);
+  if (e.code === 'KeyE') lookBy(-LOOK_YAW_STEP, 0);
+  if (e.code === 'KeyR') lookBy(0, LOOK_PITCH_STEP);
+  if (e.code === 'KeyF') lookBy(0, -LOOK_PITCH_STEP);
+  if (e.code === 'KeyX') centerLook();
   if (e.code === 'KeyC') toggleLens();
+  if (e.code === 'KeyR') toggleMotion();
   if (e.code === 'KeyH') {
     const ui = byId('interface');
     ui.inert = ui.classList.toggle('hud-hidden');
@@ -94,10 +133,15 @@ engine.warmup().then(() => {
 });
 byId('enter-btn').onclick = () => {
   entered=true;
+  controls.reset();
   const overlay = byId('overlay');
   overlay.inert = true;
   overlay.classList.add('hidden');
-  setTimeout(() => overlay.remove(),550);
+  if (motionPreference.isReduced()) {
+    overlay.remove();
+  } else {
+    setTimeout(() => overlay.remove(),550);
+  }
   byId('interface').hidden = false;
   byId('audio-controls').hidden = false;
   audio.onEnter();

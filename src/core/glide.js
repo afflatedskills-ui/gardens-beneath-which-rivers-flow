@@ -68,7 +68,15 @@ export function walkingPath(start,end,free) {
   return search(1) ?? search(2);
 }
 
-export function startGlide(camera,controls,world,target) {
+export function startGlide(camera,controls,world,target,motionPreference=null) {
+  const reducedMotion = typeof motionPreference === 'boolean'
+    ? motionPreference
+    : Boolean(motionPreference?.reducedMotion ?? motionPreference?.isReduced?.());
+  if (reducedMotion) {
+    const eye = new Vector3(target.x, world.getGroundY(target.x, target.z) + 1.75, target.z);
+    controls.setPose(eye, target.yaw, target.pitch);
+    return null;
+  }
   const start=camera.position.clone(), points=walkingPath(start,target,world.free);
   if(!points) return null;
   const yaw=camera.rotation.y, pitch=camera.rotation.x;
