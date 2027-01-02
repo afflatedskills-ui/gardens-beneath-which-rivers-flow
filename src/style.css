@@ -2,7 +2,7 @@
 body { margin:0; overflow:hidden; background:#061915; color:#fff7e5; font-family:Georgia,'Times New Roman',serif; --gold:#e6c78a; --line:#dfc28354 }
 button { cursor:pointer; border:none; border-radius:40px; color:inherit; background:none; font:inherit; padding:9px 14px; transition:background .3s,color .3s }
 button:hover { color:#ffe1a1; background:#efd19320 }
-:focus-visible { outline:2px solid var(--gold) }
+:focus-visible { outline:2px solid var(--gold); outline-offset:2px; box-shadow:0 0 0 2px #041d19 }
 #overlay { position:fixed; inset:0; z-index:3 }
 #overlay { display:flex; overflow:auto; text-align:center; background:radial-gradient(ellipse at 50% 39%,#061c19ae,#031512e8 85%); backdrop-filter:blur(7px); transition:opacity .45s ease-out }
 #overlay.hidden { opacity:0; pointer-events:none }
@@ -18,9 +18,13 @@ blockquote { margin:0 auto 14px; max-width:30em; text-wrap:balance; font-size:cl
 cite { font-size:11px; letter-spacing:.11em; text-transform:none }
 .note { max-width:580px; margin:3.6vh auto 9px; font:clamp(13px,1.1vw,16px)/1.8 system-ui,sans-serif; color:#d1dcd4; text-wrap:pretty }
 #enter-btn { display:block; margin:4.8vh auto 0; padding:15px 36px; font-size:17px; letter-spacing:.035em; border:1px solid #f2d390; background:linear-gradient(120deg,#f5e2b5,#dfbe7e); color:#122f28; box-shadow:0 0 36px #ffcd6921 }
+#enter-btn:focus-visible { box-shadow:0 0 0 2px #041d19, 0 0 36px #ffcd6921 }
 #enter-btn:hover { background:#fff0cc }
 #interface { transition:opacity .35s ease }
 #interface.hud-hidden { opacity:0; pointer-events:none }
+#hud-toggle { position:fixed; top:16px; left:16px; z-index:2; background:#041d19cf; backdrop-filter:blur(18px); border:1px solid var(--line); border-radius:40px; font:12px system-ui,sans-serif; padding:8px 13px; color:#faf2dc }
+#hud-toggle:hover { color:#ffe1a1; background:#072c26e6 }
+#hud-toggle[hidden] { display:none }
 nav,#hud,#look-controls,dialog { position:fixed; background:#041d19cf; backdrop-filter:blur(18px); border:1px solid var(--line); border-radius:40px; font:13px system-ui,sans-serif; padding:4px; color:#faf2dc }
 nav,#hud { display:flex; flex-wrap:wrap; align-items:center; max-width:calc(100vw - 32px) }
 nav { top:16px; right:16px }
@@ -70,6 +74,7 @@ dialog[open] { transform:none }
 @starting-style { dialog[open] { transform:translateX(100%) } }
 @media (prefers-reduced-motion:reduce) {
   html:not([data-reduced-motion="false"]) #interface,
+  html:not([data-reduced-motion="false"]) #hud-toggle,
   html:not([data-reduced-motion="false"]) #overlay,
   html:not([data-reduced-motion="false"]) dialog,
   html:not([data-reduced-motion="false"]) button,
@@ -81,6 +86,7 @@ dialog[open] { transform:none }
   }
 }
 html[data-reduced-motion="true"] #interface,
+html[data-reduced-motion="true"] #hud-toggle,
 html[data-reduced-motion="true"] #overlay,
 html[data-reduced-motion="true"] dialog,
 html[data-reduced-motion="true"] button,
@@ -126,7 +132,7 @@ h2 { font:30px/1.2 Georgia,serif; margin:0 }
   #drawer small { grid-row:2; text-align:left }
 }
 @media(max-width:620px) { nav { left:8px; right:8px; font-size:11px; justify-content:space-between } nav button { padding:8px } #hud span { display:none } }
-@media(max-width:740px) { nav { left:8px; right:8px; max-width:calc(100vw - 16px); display:grid; grid-template-columns:1fr 1fr; font-size:11px; border-radius:22px } nav button { padding:7px 2px; min-width:0 } }
+@media(max-width:740px) { nav { left:8px; right:8px; max-width:calc(100vw - 16px); display:grid; grid-template-columns:1fr 1fr; font-size:11px; border-radius:22px } nav button { padding:7px 2px; min-width:0 } #hud-toggle { top:100px; left:8px } }
 
 #mobile-joy, #quality { display:none }
 html.is-mobile {
@@ -173,6 +179,13 @@ html.is-mobile {
 }
 .is-mobile #hud span { display:none }
 .is-mobile #hud button { min-height:40px; padding:8px 11px }
+.is-mobile #hud-toggle {
+  top:auto;
+  left:calc(22px + var(--left));
+  bottom:calc(var(--stick) + 36px + var(--bottom));
+  min-height:40px;
+  padding:8px 12px;
+}
 .is-mobile #look-controls {
   right:calc(16px + var(--right));
   bottom:calc(132px + var(--bottom));

@@ -3,11 +3,14 @@ import { createSoundscape } from './core/audio.js';
 import { createFirstPersonControls } from './core/controls.js';
 import { startGlide } from './core/glide.js';
 import { createMotionPreference } from './core/motionPreference.js';
+import { createFocusManager } from './core/focusManager.js';
 import { buildValley, bookmarks } from './scenes/valley.js';
 import { tierAt } from './scenes/valleyPlan.js';
 
 const byId = id => document.getElementById(id);
 const motionPreference = createMotionPreference();
+const focusManager = createFocusManager();
+const hudToggle = byId('hud-toggle');
 const isMobile = window.matchMedia('(pointer: coarse)').matches ||
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
 document.documentElement.classList.toggle('is-mobile', isMobile);
@@ -80,6 +83,27 @@ function centerLook() {
   controls.resetLook();
 }
 
+function syncHudToggle(hidden) {
+  hudToggle.hidden = false;
+  hudToggle.setAttribute('aria-expanded', String(!hidden));
+  hudToggle.textContent = hidden ? 'Show HUD' : 'Hide HUD';
+}
+
+function toggleHud() {
+  if (!entered) return;
+  const activeBefore = document.activeElement;
+  const ui = byId('interface');
+  ui.inert = ui.classList.toggle('hud-hidden');
+  syncHudToggle(ui.inert);
+  if (ui.inert) {
+    focusManager.rememberFocus(ui, activeBefore);
+    focusManager.focusElement(hudToggle);
+  } else {
+    focusManager.restoreFocus(byId('first'));
+  }
+}
+hudToggle.onclick = toggleHud;
+
 byId('look-left').addEventListener('click', () => lookBy(LOOK_YAW_STEP, 0));
 byId('look-right').addEventListener('click', () => lookBy(-LOOK_YAW_STEP, 0));
 byId('look-up').addEventListener('click', () => lookBy(0, LOOK_PITCH_STEP));
@@ -98,10 +122,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyX') centerLook();
   if (e.code === 'KeyC') toggleLens();
   if (e.code === 'KeyR') toggleMotion();
-  if (e.code === 'KeyH') {
-    const ui = byId('interface');
-    ui.inert = ui.classList.toggle('hud-hidden');
-  }
+  if (e.code === 'KeyH') toggleHud();
   if (/^[123]$/.test(e.key)) travel(Number(e.key));
 });
 
@@ -134,6 +155,10 @@ engine.warmup().then(() => {
 byId('enter-btn').onclick = () => {
   entered=true;
   controls.reset();
+  const ui = byId('interface');
+  ui.hidden = false;
+  syncHudToggle(false);
+  focusManager.focusElement(byId('first'), hudToggle);
   const overlay = byId('overlay');
   overlay.inert = true;
   overlay.classList.add('hidden');
@@ -142,6 +167,5 @@ byId('enter-btn').onclick = () => {
   } else {
     setTimeout(() => overlay.remove(),550);
   }
-  byId('interface').hidden = false;
   audio.onEnter();
 };
